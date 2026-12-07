@@ -117,6 +117,21 @@ details.grupo>.lista{padding:0 10px 10px}
 details.grupo .linha{background:var(--bg)}
 .barra{height:6px;border-radius:3px;background:var(--lin);overflow:hidden;margin:0 12px 10px}
 .barra i{display:block;height:100%;background:var(--ac)}
+.resumo{font:700 26px/1.15 var(--fd);margin:2px 0 0}
+.resumo small{display:block;font:400 14px/1.4 var(--fb);color:var(--mut);margin-top:4px}
+.tarefa{background:var(--sup);border:1px solid var(--lin);border-left:5px solid var(--warn);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.tarefa.venc{border-left-color:var(--crit)}
+.tarefa-topo{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.verbo{font:700 13px/1 var(--fd);text-transform:uppercase;letter-spacing:.05em;padding:6px 9px;border-radius:6px;background:var(--ac-soft);color:var(--ac)}
+.verbo.v-ligar{background:var(--info-soft);color:var(--info)}.verbo.v-proposta,.verbo.v-amostra{background:var(--warn-soft);color:var(--warn)}.verbo.v-visita{background:var(--lin);color:var(--ink)}
+.tarefa .quem{background:none;border:0;padding:0;text-align:left;font:600 18px/1.25 var(--fd);overflow-wrap:anywhere}
+.tarefa .det{color:var(--mut);font-size:13.5px;overflow-wrap:anywhere}
+.tarefa .nota{font-size:14.5px;border-left:3px solid var(--lin);padding-left:8px;overflow-wrap:anywhere}
+.prox-linha{display:flex;gap:10px;align-items:baseline;background:var(--sup);border:1px solid var(--lin);border-radius:8px;padding:9px 12px;width:100%;text-align:left;font-size:14.5px}
+.prox-linha time{color:var(--mut);white-space:nowrap;min-width:74px;font-variant-numeric:tabular-nums}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--lin);background:var(--sup);border-radius:99px;padding:9px 14px;font-size:14.5px;font-weight:500;min-height:40px}
+.chip[aria-pressed="true"]{background:var(--ac);border-color:var(--ac);color:var(--ac-ink);font-weight:600}
 .fab{position:fixed;right:max(16px,calc(50% - 344px));bottom:18px;z-index:6;box-shadow:0 4px 14px rgba(0,0,0,.25);padding:12px 18px;border-radius:99px;font-size:15px}
 </style>
 
@@ -160,7 +175,7 @@ function stOrdem(s){s=stNorm(s);var o={"Em negociação":0,"Proposta enviada":1,
 
 var SB_URL="https://ymebehrhzturygisrdvl.supabase.co",SB_KEY="sb_publishable_HVhL8XbY-5jLW214iv4Zgw_hrsDMwyk",DOMINIO="@vendasemdia.app";
 var sb=null;
-var E={usuario:null,semDb:false,obras:[],porId:{},carregou:false,podeEditar:true,db:null,ficha:null,busca:"",ordem:"nome",fSt:"",fBai:"",fTel:false,fConf:false,maisSem:15,maisObras:60,ocupado:false};
+var E={passo:null,semAberto:false,usuario:null,semDb:false,obras:[],porId:{},carregou:false,podeEditar:true,db:null,ficha:null,busca:"",ordem:"nome",fSt:"",fBai:"",fTel:false,fConf:false,maisSem:15,maisObras:60,ocupado:false};
 
 function rota(){var h=(location.hash||"#hoje").slice(1);return ["hoje","obras","funil"].indexOf(h)>=0?h:"hoje"}
 
@@ -173,38 +188,56 @@ function quando(o){
 }
 function haDias(o){return o.ult?Math.max(0,difDias(hoje(),o.ult)):null}
 function haTxt(o){var d=haDias(o);if(d==null)return "Sem contato registrado";if(d===0)return "Último contato hoje";if(d===1)return "Último contato ontem";return "Último contato há "+d+" dias"}
+var ACOES=[["mensagem","Mandar mensagem","Mensagem"],["ligar","Ligar","Ligação"],["proposta","Enviar proposta","Proposta"],["amostra","Levar amostra","Amostra"],["visita","Visitar a obra","Visita"]];
+function acaoDe(o){return o.acao||"mensagem"}
+function verbo(k){for(var i=0;i<ACOES.length;i++)if(ACOES[i][0]===k)return ACOES[i][1];return ACOES[0][1]}
+function curto(k){for(var i=0;i<ACOES.length;i++)if(ACOES[i][0]===k)return ACOES[i][2];return ACOES[0][2]}
+function quem(o){return String(o.cont||"").split(/[;\/]/)[0].replace(/\(.*?\)/g,"").trim()}
+function dataFalada(s){var d=difDias(s,hoje());if(d===0)return "hoje";if(d===1)return "amanhã";return new Date(s+"T12:00:00").toLocaleDateString("pt-BR",{weekday:"short",day:"2-digit",month:"2-digit"})}
 function sub(o){var p=[];if(o.cont)p.push(o.cont);if(o.bai)p.push(o.bai);return p.join(" · ")}
 function linha(o,acoes){
   var q=quando(o);
   return '<div class="linha '+q.c+'"><button type="button" class="linha-topo" data-abre="'+esc(o.id)+'">'+
     '<span><span class="nome">'+esc(o.emp||"(sem nome)")+'</span><br><span class="sub">'+esc(sub(o))+'</span>'+(sub(o)?'<br>':'')+'<span class="sub ha'+(haDias(o)>=60?' muito':'')+'">'+esc(haTxt(o))+'</span></span>'+
-    '<span class="quando '+q.c+'"><span class="pill '+stClasse(o.st)+'">'+esc(stNorm(o.st))+'</span><br>'+esc(q.t)+'</span></button>'+
+    '<span class="quando '+q.c+'"><span class="pill '+stClasse(o.st)+'">'+esc(stNorm(o.st))+'</span><br>'+esc(o.prox?curto(acaoDe(o))+" · "+q.t:"sem próximo passo")+'</span></button>'+
     (acoes?'<div class="acoes so-edita">'+acoes+'</div>':'')+'</div>';
 }
-function btsRetorno(id){
-  return [7,15,30,60].map(function(n){return '<button type="button" class="bt" data-prox="'+n+'" data-id="'+esc(id)+'">'+n+' dias</button>'}).join("")+
+function btsPasso(id){
+  return '<button type="button" class="bt" data-passo="'+esc(id)+'">Definir próximo passo</button>'+
     '<button type="button" class="bt sutil" data-fora="'+esc(id)+'">Sem interesse</button>';
+}
+function contatoRapido(o){
+  var ts=telefones(o),z=ts.filter(function(x){return x.zap})[0],out="";
+  if(acaoDe(o)==="ligar"&&ts[0]&&ts[0].tel)out+='<a class="bt zap" href="tel:'+esc(ts[0].tel)+'">Ligar: '+esc(ts[0].txt.replace(/\s*\(.*?\)/g,""))+'</a>';
+  else if(z)out+='<a class="bt zap" href="'+esc(z.zap)+'" target="_blank" rel="noopener">Abrir WhatsApp</a>';
+  return out;
+}
+function tarefa(o){
+  var q=quando(o),k=acaoDe(o),n=quem(o),det=[];
+  if(n)det.push(o.emp);if(o.bai)det.push(o.bai);det.push(haTxt(o).replace("Último contato","último contato"));
+  return '<div class="tarefa '+q.c+'"><div class="tarefa-topo"><span class="verbo v-'+k+'">'+esc(verbo(k))+'</span><span class="quando '+q.c+'">'+esc(q.c==="venc"?q.t:"para hoje")+'</span></div>'+
+    '<button type="button" class="quem" data-abre="'+esc(o.id)+'">'+esc(n||o.emp||"(sem nome)")+'</button>'+
+    '<div class="det">'+esc(det.join(" · "))+'</div>'+
+    (o.acao_nota?'<div class="nota">'+esc(o.acao_nota)+'</div>':'')+
+    '<div class="acoes so-edita">'+contatoRapido(o)+'<button type="button" class="bt pri" data-feito="'+esc(o.id)+'">Feito</button><button type="button" class="bt" data-passo="'+esc(o.id)+'">Adiar</button></div></div>';
 }
 
 function telaHoje(){
   var h=hoje(),ativas=E.obras.filter(function(o){return stNorm(o.st)!=="Sem interesse"});
-  var venc=ativas.filter(function(o){return o.prox&&o.prox<=h}).sort(function(a,b){return a.prox<b.prox?-1:1});
-  var prox7=ativas.filter(function(o){return o.prox&&o.prox>h&&difDias(o.prox,h)<=7}).sort(function(a,b){return a.prox<b.prox?-1:1});
+  var ord=function(a,b){return a.prox<b.prox?-1:a.prox>b.prox?1:0};
+  var venc=ativas.filter(function(o){return o.prox&&o.prox<=h}).sort(ord);
+  var depois=ativas.filter(function(o){return o.prox&&o.prox>h}).sort(ord);
   var sem=ativas.filter(function(o){return !o.prox}).sort(function(a,b){return stOrdem(a.st)-stOrdem(b.st)||((a.ult||"")<(b.ult||"")?1:-1)});
-  var andamento=ativas.filter(function(o){var s=stNorm(o.st);return s!=="Prospecção"&&s!=="Cliente"}).length;
-  var out='<div class="tiles">'+
-    '<div class="tile'+(venc.length?' alerta':'')+'"><b class="num">'+venc.length+'</b><span>retornos para hoje</span></div>'+
-    '<div class="tile"><b class="num">'+prox7.length+'</b><span>nos próximos 7 dias</span></div>'+
-    '<div class="tile"><b class="num">'+sem.length+'</b><span>sem retorno marcado</span></div>'+
-    '<div class="tile"><b class="num">'+andamento+'</b><span>negócios em andamento</span></div></div>';
-  out+='<section class="sec"><h2>Para hoje <small>'+venc.length+'</small></h2>'+
-    (venc.length?'<div class="lista">'+venc.map(function(o){return linha(o,'<button type="button" class="bt pri" data-falei="'+esc(o.id)+'">Falei hoje</button><button type="button" class="bt" data-prox="7" data-id="'+esc(o.id)+'">Adiar 7 dias</button>'+zapPrimeiro(o))}).join("")+'</div>'
-      :'<div class="vazio">Nenhum retorno vencendo. Marque retornos na lista abaixo e eles aparecem aqui no dia certo.</div>')+'</section>';
-  if(prox7.length)out+='<section class="sec"><h2>Próximos 7 dias <small>'+prox7.length+'</small></h2><div class="lista">'+prox7.map(function(o){return linha(o)}).join("")+'</div></section>';
-  out+='<section class="sec"><h2>Sem retorno marcado <small>'+sem.length+'</small></h2><p class="dica">Quando voltar a falar com cada uma? Um toque marca o retorno.</p>'+
-    (sem.length?'<div class="lista">'+sem.slice(0,E.maisSem).map(function(o){return linha(o,btsRetorno(o.id))}).join("")+'</div>'+
-      (sem.length>E.maisSem?'<p><button type="button" class="bt" id="maisSem">Mostrar mais 15</button></p>':'')
-      :'<div class="vazio">Todas as obras têm retorno marcado.</div>')+'</section>';
+  var atras=venc.filter(function(o){return o.prox<h}).length;
+  var out='<p class="resumo">'+(venc.length?(venc.length===1?"1 coisa para fazer hoje":venc.length+" coisas para fazer hoje"):"Nada pendente para hoje")+
+    '<small>'+(venc.length?(atras?atras+(atras===1?" está atrasada. ":" estão atrasadas. "):"")+"Faça, toque em Feito e escolha o próximo passo.":(depois.length?"A próxima tarefa é "+dataFalada(depois[0].prox)+".":"Defina o próximo passo das obras abaixo e elas aparecem aqui no dia certo."))+'</small></p>';
+  if(venc.length)out+='<section class="sec"><div class="lista">'+venc.map(tarefa).join("")+'</div></section>';
+  if(depois.length)out+='<section class="sec"><h2>Próximos dias <small>'+depois.length+'</small></h2><div class="lista">'+depois.slice(0,12).map(function(o){
+      return '<button type="button" class="prox-linha" data-abre="'+esc(o.id)+'"><time>'+esc(dataFalada(o.prox))+'</time><span><b>'+esc(verbo(acaoDe(o)))+'</b> · '+esc(quem(o)||o.emp)+(quem(o)?' <span style="color:var(--mut)">('+esc(o.emp)+')</span>':'')+'</span></button>'}).join("")+
+    (depois.length>12?'<div class="vazio">Mais '+(depois.length-12)+' agendadas. Veja todas na tela Obras.</div>':'')+'</div></section>';
+  out+='<details class="grupo" id="semPasso"'+((venc.length||depois.length)&&!E.semAberto?'':' open')+'><summary><span>Obras sem próximo passo</span><span class="num">'+sem.length+'</span></summary>'+
+    '<div class="lista"><p class="dica" style="color:var(--mut);margin:0;font-size:13.5px">Para cada uma, diga o que fazer e quando. As negociações abertas vêm primeiro.</p>'+
+    (sem.length?sem.slice(0,E.maisSem).map(function(o){return linha(o,btsPasso(o.id))}).join("")+(sem.length>E.maisSem?'<p style="margin:0"><button type="button" class="bt" id="maisSem">Mostrar mais 15</button></p>':''):'<div class="vazio">Todas as obras têm próximo passo.</div>')+'</div></details>';
   return out;
 }
 
@@ -252,7 +285,7 @@ function telaFunil(){
 function telefones(o){
   return String(o.tel||"").split(/[;\/]/).map(function(p){p=p.trim();if(!p)return null;
     var d=(p.replace(/\(.*?\)/g,"").match(/\d/g)||[]).join("");
-    return {txt:p,zap:d.length===11&&d.charAt(2)==="9"?"https://wa.me/55"+d:""};
+    return {txt:p,tel:d.length>=10?"+55"+d:"",zap:d.length===11&&d.charAt(2)==="9"?"https://wa.me/55"+d:""};
   }).filter(Boolean);
 }
 function zapPrimeiro(o){var t=telefones(o).filter(function(x){return x.zap})[0];return t?'<a class="bt zap" href="'+esc(t.zap)+'" target="_blank" rel="noopener">Abrir WhatsApp</a>':''}
@@ -263,10 +296,10 @@ function fichaHtml(o){
   if(!nova){
     h+='<div class="bloco"><h3>Último contato</h3><div><b class="'+(haDias(o)>=60?'quando hoje':'')+'" style="font-size:15px">'+esc(haTxt(o).replace("Último contato ","").replace(/^./,function(c){return c.toUpperCase()}))+'</b>'+(o.ult?' <span style="color:var(--mut)">· '+esc(br(o.ult))+'</span>':'')+'</div></div>';
     if(o.conf)h+='<div class="bloco conferir"><h3 style="color:inherit">A conferir</h3><div>'+esc(o.conf)+'</div><div class="acoes so-edita"><button type="button" class="bt" data-resolve="'+esc(o.id)+'">Já conferi</button></div></div>';
-    h+='<div class="bloco"><h3>Próximo retorno</h3><div><b class="quando '+q.c+'" style="font-size:15px">'+esc(o.prox?br(o.prox)+" ("+q.t+")":"Sem retorno marcado")+'</b>'+(o.cad?' <span style="color:var(--mut)">· repete a cada '+esc(o.cad)+' dias</span>':'')+'</div>'+
-      '<div class="acoes so-edita">'+[7,15,30,60].map(function(n){return '<button type="button" class="bt" data-prox="'+n+'" data-id="'+esc(o.id)+'">'+n+' dias</button>'}).join("")+(o.prox?'<button type="button" class="bt sutil" data-limpa="'+esc(o.id)+'">Tirar retorno</button>':'')+'</div>'+
-      '<div class="grade so-edita"><label class="campo">Ou em uma data<input type="date" id="fxData" value="'+esc(o.prox||"")+'"></label>'+
-      '<label class="campo">Repetir depois de cada contato<select id="fxCad">'+[[0,"Não repetir"],[7,"A cada 7 dias"],[15,"A cada 15 dias"],[30,"A cada 30 dias"],[60,"A cada 60 dias"],[90,"A cada 90 dias"]].map(function(c){return '<option value="'+c[0]+'"'+((o.cad||0)===c[0]?' selected':'')+'>'+c[1]+'</option>'}).join("")+'</select></label></div></div>';
+    h+='<div class="bloco"><h3>Próximo passo</h3>'+(o.prox?
+      '<div><span class="verbo v-'+acaoDe(o)+'">'+esc(verbo(acaoDe(o)))+'</span> <b class="quando '+q.c+'" style="font-size:15px;margin-left:6px">'+esc(br(o.prox)+" ("+q.t+")")+'</b></div>'+(o.acao_nota?'<div class="nota" style="border-left:3px solid var(--lin);padding-left:8px">'+esc(o.acao_nota)+'</div>':'')+
+      '<div class="acoes so-edita"><button type="button" class="bt pri" data-feito="'+esc(o.id)+'">Feito</button><button type="button" class="bt" data-passo="'+esc(o.id)+'">Mudar</button><button type="button" class="bt sutil" data-limpa="'+esc(o.id)+'">Tirar</button></div>'
+      :'<div style="color:var(--mut)">Nenhum próximo passo definido.</div><div class="acoes so-edita"><button type="button" class="bt pri" data-passo="'+esc(o.id)+'">Definir próximo passo</button></div>')+'</div>';
     h+='<div class="bloco so-edita"><h3>Registrar contato</h3><label class="campo">O que foi falado (opcional)<textarea id="fxNota" rows="2"></textarea></label><div class="acoes"><button type="button" class="bt pri" data-falei="'+esc(o.id)+'">Falei hoje</button><button type="button" class="bt" data-nota="'+esc(o.id)+'">Só anotar</button></div></div>';
     if(ts.length)h+='<div class="bloco"><h3>Telefones</h3><div class="tels">'+ts.map(function(t){return '<div class="tel"><span class="num">'+esc(t.txt)+'</span>'+(t.zap?'<a class="bt zap" href="'+esc(t.zap)+'" target="_blank" rel="noopener">Abrir WhatsApp</a>':'')+'</div>'}).join("")+'</div></div>';
   }
@@ -317,7 +350,7 @@ function modoPrimeiro(liga){
 $("#btPrimeiro").addEventListener("click",function(){modoPrimeiro(!E.primeiro)});
 function sai(){
   if(sb)sb.auth.signOut();
-  E.usuario=null;E.obras=[];E.porId={};E.carregou=false;E.ficha=null;desenhaFicha();aviso("");
+  E.usuario=null;E.obras=[];E.porId={};E.carregou=false;E.ficha=null;E.passo=null;desenhaFicha();aviso("");
   $("#tela").innerHTML="";document.body.classList.add("fora");$("#enSenha").value="";$("#enMsg").textContent="";
 }
 $("#formEntrada").addEventListener("submit",function(ev){
@@ -385,8 +418,21 @@ function desenha(){
   $("#tela").innerHTML=r==="obras"?telaObras():r==="funil"?telaFunil():telaHoje();
   if(foco){var b=$("#fBusca");if(b){b.focus();b.setSelectionRange(b.value.length,b.value.length)}}
 }
+function passoHtml(){
+  var P=E.passo,o=E.porId[P.id]||{};
+  return '<div class="folha-topo"><h2 id="folhaTitulo">'+(P.depois?"E agora? ":"")+'Próximo passo</h2><button type="button" class="bt" data-fecha>'+(P.depois?"Nada por enquanto":"Fechar")+'</button></div>'+
+    '<div style="color:var(--mut);margin-top:-8px">'+esc((quem(o)?quem(o)+" · ":"")+(o.emp||""))+'</div>'+
+    '<div class="bloco"><h3>O que fazer</h3><div class="chips">'+ACOES.map(function(a){return '<button type="button" class="chip" data-acao="'+a[0]+'" aria-pressed="'+(P.acao===a[0])+'">'+esc(a[1])+'</button>'}).join("")+'</div></div>'+
+    '<div class="bloco"><h3>Quando</h3><div class="chips">'+[[0,"Hoje"],[1,"Amanhã"],[3,"Em 3 dias"],[7,"Em 7 dias"],[15,"Em 15 dias"],[30,"Em 30 dias"],[60,"Em 60 dias"]].map(function(q){return '<button type="button" class="chip" data-qd="'+q[0]+'" aria-pressed="'+(P.data===emDias(q[0]))+'">'+q[1]+'</button>'}).join("")+'</div>'+
+    '<label class="campo">Ou escolha a data<input type="date" id="psData" value="'+esc(P.data)+'"></label></div>'+
+    '<div class="bloco"><label class="campo">Lembrete para você (opcional)<input id="psNota" value="'+esc(P.nota)+'" placeholder="Ex.: cobrar resposta da proposta" autocomplete="off"></label></div>'+
+    '<div class="acoes"><button type="button" class="bt pri" data-salvapasso style="flex:1;justify-content:center;min-height:48px;font-size:16px">Salvar: '+esc(verbo(P.acao))+', '+esc(dataFalada(P.data))+'</button></div><span class="salvo" id="psMsg" role="status"></span>';
+}
+function abrePasso(id,depois){var o=E.porId[id];if(!o)return;E.passo={id:id,acao:depois?"mensagem":acaoDe(o),data:depois||!o.prox||o.prox<=hoje()?emDias(depois?7:(o.prox?1:7)):o.prox,nota:depois?"":(o.acao_nota||""),depois:!!depois};desenhaFicha();$("#folha").scrollTop=0}
+function fechaFolha(){if(E.passo){E.passo=null}else{E.ficha=null}desenhaFicha()}
 function desenhaFicha(){
   var f=$("#fundo");
+  if(E.passo){$("#folha").innerHTML=passoHtml();f.hidden=false;return}
   if(E.ficha==null){f.hidden=true;return}
   if(E.ficha==="conta"){$("#folha").innerHTML=contaHtml();f.hidden=false;return}
   var o=E.ficha==="nova"?{}:E.porId[E.ficha];
@@ -401,6 +447,7 @@ function aplica(row){
   E.porId[row.id]=row;
   desenha();
   if(E.ficha&&E.ficha!=="nova"&&E.ficha!=="conta"){var a=document.activeElement,emCampo=a&&$("#folha").contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.id!=="fxData"&&a.id!=="fxCad";if(!emCampo)desenhaFicha()}
+  else if(E.passo)desenhaFicha();
 }
 function grava(id,dados){
   if(!sb||!E.usuario||E.ocupado)return Promise.resolve(false);
@@ -416,8 +463,8 @@ function comHist(o,texto){var h=(o.hist||[]).slice(0,49);h.unshift({d:hoje(),t:t
 function marcaProx(id,data,rotulo){var o=E.porId[id];if(!o)return;grava(id,{prox:data,hist:comHist(o,rotulo)})}
 
 document.addEventListener("click",function(ev){
-  var t=ev.target.closest("[data-abre],[data-prox],[data-fora],[data-falei],[data-nota],[data-limpa],[data-resolve],[data-salva],[data-fecha],[data-sair],[data-trocasenha],#maisSem,#maisObras,#btNova,#btConta");
-  if(ev.target.id==="fundo"){E.ficha=null;desenhaFicha();return}
+  var t=ev.target.closest("[data-abre],[data-passo],[data-acao],[data-qd],[data-salvapasso],[data-feito],[data-fora],[data-falei],[data-nota],[data-limpa],[data-resolve],[data-salva],[data-fecha],[data-sair],[data-trocasenha],#maisSem,#maisObras,#btNova,#btConta");
+  if(ev.target.id==="fundo"){fechaFolha();return}
   if(!t)return;
   var d=t.dataset,o;
   if(t.id==="btConta"){E.ficha="conta";desenhaFicha();return}
@@ -426,20 +473,37 @@ document.addEventListener("click",function(ev){
   if(t.id==="maisSem"){E.maisSem+=15;desenha();return}
   if(t.id==="maisObras"){E.maisObras+=60;desenha();return}
   if(t.id==="btNova"){E.ficha="nova";desenhaFicha();var e=$("#fxEmp");if(e)e.focus();return}
-  if("fecha" in d){E.ficha=null;desenhaFicha();return}
+  if("fecha" in d){fechaFolha();return}
+  if(d.passo){abrePasso(d.passo,false);return}
+  if(d.acao&&E.passo){E.passo.nota=$("#psNota").value;E.passo.acao=d.acao;desenhaFicha();return}
+  if(d.qd!=null&&E.passo){E.passo.nota=$("#psNota").value;E.passo.data=emDias(+d.qd);desenhaFicha();return}
+  if("salvapasso" in d&&E.passo){
+    var P=E.passo;o=E.porId[P.id];P.nota=$("#psNota").value.trim();
+    if(!o)return;
+    if(!P.data){$("#psMsg").textContent="Escolha quando.";return}
+    grava(P.id,{prox:P.data,acao:P.acao,acao_nota:P.nota||null,hist:comHist(o,"Próximo passo: "+verbo(P.acao)+" em "+br(P.data)+(P.nota?" ("+P.nota+")":""))}).then(function(ok){
+      if(ok){E.passo=null;desenhaFicha()}else if($("#psMsg")){$("#psMsg").style.color="var(--crit)";$("#psMsg").textContent="Não foi possível salvar. Tente de novo."}});
+    return;
+  }
+  if(d.feito){
+    o=E.porId[d.feito];if(!o)return;
+    var k=acaoDe(o),pf={ult:hoje(),prox:null,acao:null,acao_nota:null,hist:comHist(o,"Feito: "+verbo(k)+(o.acao_nota?" ("+o.acao_nota+")":""))};
+    if(k==="proposta")pf.st="Proposta enviada";else if(stNorm(o.st)==="Prospecção")pf.st="Contato feito";
+    grava(d.feito,pf).then(function(ok){if(ok)abrePasso(d.feito,true)});
+    return;
+  }
   if(d.abre){E.ficha=d.abre;desenhaFicha();$("#folha").scrollTop=0;return}
-  if(d.prox){marcaProx(d.id,emDias(+d.prox),"Retorno marcado para "+br(emDias(+d.prox)));return}
-  if(d.limpa){o=E.porId[d.limpa];if(o)grava(d.limpa,{prox:null,hist:comHist(o,"Retorno retirado")});return}
-  if(d.fora){o=E.porId[d.fora];if(o)grava(d.fora,{st:"Sem interesse",prox:null,hist:comHist(o,"Marcada como sem interesse")});return}
+  if(d.limpa){o=E.porId[d.limpa];if(o)grava(d.limpa,{prox:null,acao:null,acao_nota:null,hist:comHist(o,"Próximo passo retirado")});return}
+  if(d.fora){o=E.porId[d.fora];if(o)grava(d.fora,{st:"Sem interesse",prox:null,acao:null,acao_nota:null,hist:comHist(o,"Marcada como sem interesse")});return}
   if(d.resolve){grava(d.resolve,{conf:null});return}
   if(d.falei||d.nota){
     var id=d.falei||d.nota;o=E.porId[id];if(!o)return;
     var nota=($("#fxNota")&&E.ficha===id?$("#fxNota").value.trim():"");
     if(d.nota){if(!nota){$("#fxNota").focus();return}grava(id,{hist:comHist(o,nota)});return}
     var p={ult:hoje(),hist:comHist(o,"Contato feito"+(nota?": "+nota:""))};
-    p.prox=o.cad?emDias(o.cad):null;
+    p.prox=null;p.acao=null;p.acao_nota=null;
     if(stNorm(o.st)==="Prospecção")p.st="Contato feito";
-    grava(id,p);return;
+    grava(id,p).then(function(ok){if(ok)abrePasso(id,true)});return;
   }
   if("salva" in d){
     var v=function(i){return $("#"+i).value.trim()};
@@ -463,15 +527,15 @@ document.addEventListener("change",function(ev){
   else if(t.id==="fOrdem"){E.ordem=t.value;E.maisObras=60;desenha()}
   else if(t.id==="fTel"){E.fTel=t.checked;desenha()}
   else if(t.id==="fConf"){E.fConf=t.checked;desenha()}
-  else if(t.id==="fxData"&&E.ficha&&t.value){marcaProx(E.ficha,t.value,"Retorno marcado para "+br(t.value))}
-  else if(t.id==="fxCad"&&E.ficha){o=E.porId[E.ficha];if(o)grava(E.ficha,{cad:+t.value})}
+  else if(t.id==="psData"&&E.passo&&t.value){E.passo.nota=$("#psNota").value;E.passo.data=t.value;desenhaFicha()}
 });
 document.addEventListener("input",function(ev){
   if(ev.target.id!=="fBusca")return;
   E.busca=ev.target.value;E.maisObras=60;
   var l=filtradas();$("#listaObras").innerHTML=listaObrasHtml(l);$("#contObras").textContent=l.length+" de "+E.obras.length;
 });
-document.addEventListener("keydown",function(ev){if(ev.key==="Escape"&&E.ficha!=null){E.ficha=null;desenhaFicha()}});
+document.addEventListener("keydown",function(ev){if(ev.key==="Escape"&&(E.ficha!=null||E.passo)){fechaFolha()}});
+document.addEventListener("click",function(ev){var sm=ev.target.closest("#semPasso>summary");if(sm)E.semAberto=!sm.parentNode.open});
 window.addEventListener("hashchange",desenha);
 
 $("#dataHoje").textContent=new Date().toLocaleDateString("pt-BR",{weekday:"short",day:"numeric",month:"short"});
