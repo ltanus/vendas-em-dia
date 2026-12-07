@@ -90,6 +90,7 @@ main{flex:1;padding:14px 16px 96px;display:flex;flex-direction:column;gap:18px}
 .linha-topo{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;background:none;border:0;padding:0;text-align:left;width:100%}
 .linha-topo .nome{font:600 16px/1.25 var(--fd);overflow-wrap:anywhere}
 .linha-topo .sub{color:var(--mut);font-size:13px;overflow-wrap:anywhere}
+.sub.ha{font-variant-numeric:tabular-nums}.sub.ha.muito{color:var(--warn);font-weight:600}
 .quando{font-size:12.5px;white-space:nowrap;color:var(--mut);text-align:right}
 .quando.venc{color:var(--crit);font-weight:600}.quando.hoje{color:var(--warn);font-weight:600}
 .acoes{display:flex;flex-wrap:wrap;gap:6px}
@@ -159,7 +160,7 @@ function stOrdem(s){s=stNorm(s);var o={"Em negociação":0,"Proposta enviada":1,
 
 var SB_URL="https://ymebehrhzturygisrdvl.supabase.co",SB_KEY="sb_publishable_HVhL8XbY-5jLW214iv4Zgw_hrsDMwyk",DOMINIO="@vendasemdia.app";
 var sb=null;
-var E={usuario:null,semDb:false,obras:[],porId:{},carregou:false,podeEditar:true,db:null,ficha:null,busca:"",fSt:"",fBai:"",fTel:false,fConf:false,maisSem:15,maisObras:60,ocupado:false};
+var E={usuario:null,semDb:false,obras:[],porId:{},carregou:false,podeEditar:true,db:null,ficha:null,busca:"",ordem:"nome",fSt:"",fBai:"",fTel:false,fConf:false,maisSem:15,maisObras:60,ocupado:false};
 
 function rota(){var h=(location.hash||"#hoje").slice(1);return ["hoje","obras","funil"].indexOf(h)>=0?h:"hoje"}
 
@@ -170,11 +171,13 @@ function quando(o){
   if(d===0)return {t:"hoje",c:"hoje"};
   return {t:"em "+d+(d===1?" dia":" dias"),c:"ok"};
 }
+function haDias(o){return o.ult?Math.max(0,difDias(hoje(),o.ult)):null}
+function haTxt(o){var d=haDias(o);if(d==null)return "Sem contato registrado";if(d===0)return "Último contato hoje";if(d===1)return "Último contato ontem";return "Último contato há "+d+" dias"}
 function sub(o){var p=[];if(o.cont)p.push(o.cont);if(o.bai)p.push(o.bai);return p.join(" · ")}
 function linha(o,acoes){
   var q=quando(o);
   return '<div class="linha '+q.c+'"><button type="button" class="linha-topo" data-abre="'+esc(o.id)+'">'+
-    '<span><span class="nome">'+esc(o.emp||"(sem nome)")+'</span><br><span class="sub">'+esc(sub(o))+'</span></span>'+
+    '<span><span class="nome">'+esc(o.emp||"(sem nome)")+'</span><br><span class="sub">'+esc(sub(o))+'</span>'+(sub(o)?'<br>':'')+'<span class="sub ha'+(haDias(o)>=60?' muito':'')+'">'+esc(haTxt(o))+'</span></span>'+
     '<span class="quando '+q.c+'"><span class="pill '+stClasse(o.st)+'">'+esc(stNorm(o.st))+'</span><br>'+esc(q.t)+'</span></button>'+
     (acoes?'<div class="acoes so-edita">'+acoes+'</div>':'')+'</div>';
 }
@@ -215,7 +218,12 @@ function filtradas(){
     if(E.fConf&&!o.conf)return false;
     if(q){var t=[o.emp,o.cont,o.tel,o.bai,o.ender,o.obs,o.mail].join(" ").toLowerCase();if(t.indexOf(q)<0)return false}
     return true;
-  }).sort(function(a,b){return String(a.emp||"").localeCompare(String(b.emp||""),"pt-BR")});
+  }).sort(function(a,b){
+    var n=String(a.emp||"").localeCompare(String(b.emp||""),"pt-BR");
+    if(E.ordem==="antigo")return (a.ult||"")<(b.ult||"")?-1:(a.ult||"")>(b.ult||"")?1:n;
+    if(E.ordem==="recente")return (a.ult||"")>(b.ult||"")?-1:(a.ult||"")<(b.ult||"")?1:n;
+    return n;
+  });
 }
 function telaObras(){
   var l=filtradas();
@@ -223,6 +231,7 @@ function telaObras(){
     '<label class="campo busca">Buscar por empresa, contato, telefone ou rua<input id="fBusca" type="search" value="'+esc(E.busca)+'" autocomplete="off"></label>'+
     '<label class="campo">Status<select id="fSt"><option value="">Todos</option>'+STATUS.map(function(s){return '<option'+(E.fSt===s[0]?' selected':'')+'>'+esc(s[0])+'</option>'}).join("")+'</select></label>'+
     '<label class="campo">Bairro<select id="fBai"><option value="">Todos</option>'+bairros().map(function(b){return '<option'+(E.fBai===b?' selected':'')+'>'+esc(b)+'</option>'}).join("")+'</select></label>'+
+    '<label class="campo busca">Ordenar por<select id="fOrdem"><option value="nome"'+(E.ordem==="nome"?' selected':'')+'>Nome</option><option value="antigo"'+(E.ordem==="antigo"?' selected':'')+'>Mais tempo sem contato</option><option value="recente"'+(E.ordem==="recente"?' selected':'')+'>Contato mais recente</option></select></label>'+
     '<div class="checks"><label><input type="checkbox" id="fTel"'+(E.fTel?' checked':'')+'> Só com telefone</label><label><input type="checkbox" id="fConf"'+(E.fConf?' checked':'')+'> Só com dado a conferir</label></div></div>'+
     '<section class="sec"><h2>Obras <small id="contObras">'+l.length+' de '+E.obras.length+'</small></h2><div class="lista" id="listaObras">'+listaObrasHtml(l)+'</div></section>';
 }
@@ -252,6 +261,7 @@ function fichaHtml(o){
   var nova=!o.id,q=quando(o),ts=telefones(o);
   var h='<div class="folha-topo"><h2 id="folhaTitulo">'+esc(nova?"Nova obra":(o.emp||"(sem nome)"))+'</h2><button type="button" class="bt" data-fecha>Fechar</button></div>';
   if(!nova){
+    h+='<div class="bloco"><h3>Último contato</h3><div><b class="'+(haDias(o)>=60?'quando hoje':'')+'" style="font-size:15px">'+esc(haTxt(o).replace("Último contato ","").replace(/^./,function(c){return c.toUpperCase()}))+'</b>'+(o.ult?' <span style="color:var(--mut)">· '+esc(br(o.ult))+'</span>':'')+'</div></div>';
     if(o.conf)h+='<div class="bloco conferir"><h3 style="color:inherit">A conferir</h3><div>'+esc(o.conf)+'</div><div class="acoes so-edita"><button type="button" class="bt" data-resolve="'+esc(o.id)+'">Já conferi</button></div></div>';
     h+='<div class="bloco"><h3>Próximo retorno</h3><div><b class="quando '+q.c+'" style="font-size:15px">'+esc(o.prox?br(o.prox)+" ("+q.t+")":"Sem retorno marcado")+'</b>'+(o.cad?' <span style="color:var(--mut)">· repete a cada '+esc(o.cad)+' dias</span>':'')+'</div>'+
       '<div class="acoes so-edita">'+[7,15,30,60].map(function(n){return '<button type="button" class="bt" data-prox="'+n+'" data-id="'+esc(o.id)+'">'+n+' dias</button>'}).join("")+(o.prox?'<button type="button" class="bt sutil" data-limpa="'+esc(o.id)+'">Tirar retorno</button>':'')+'</div>'+
@@ -450,6 +460,7 @@ document.addEventListener("change",function(ev){
   var t=ev.target,o;
   if(t.id==="fSt"){E.fSt=t.value;E.maisObras=60;desenha()}
   else if(t.id==="fBai"){E.fBai=t.value;E.maisObras=60;desenha()}
+  else if(t.id==="fOrdem"){E.ordem=t.value;E.maisObras=60;desenha()}
   else if(t.id==="fTel"){E.fTel=t.checked;desenha()}
   else if(t.id==="fConf"){E.fConf=t.checked;desenha()}
   else if(t.id==="fxData"&&E.ficha&&t.value){marcaProx(E.ficha,t.value,"Retorno marcado para "+br(t.value))}
