@@ -1,0 +1,8 @@
+{
+  "name": "vendas-em-dia",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Site do Vendas em Dia (painel de obras e retornos).",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
