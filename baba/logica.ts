@@ -28,6 +28,14 @@ export function somaMeses(iso: string, n: number): string {
   const ultimo = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0, 12)).getUTCDate();
   d.setUTCDate(Math.min(dia, ultimo)); return isoDe(d);
 }
+export function diaSemana(iso: string): number { return dt(iso).getUTCDay(); }
+/** Empurra a data para o próximo dia de trabalho do vendedor (0 = domingo ... 6 = sábado). */
+export function ajustaDia(iso: string, dias?: number[] | null): string {
+  const ok = dias && dias.length ? dias : [1, 2, 3, 4, 5];
+  let d = iso;
+  for (let i = 0; i < 7 && !ok.includes(diaSemana(d)); i++) d = somaDias(d, 1);
+  return d;
+}
 export function difDias(a: string, b: string): number { return Math.round((dt(a).getTime() - dt(b).getTime()) / 864e5); }
 export function br(iso: string): string { return iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4) : ""; }
 const SEMANA = ["dom.", "seg.", "ter.", "qua.", "qui.", "sex.", "sáb."];
@@ -85,12 +93,64 @@ export function achaData(texto: string, hoje: string): string | null {
 
 export function achaAcao(texto: string): string | null {
   const t = norm(texto);
-  if (/\b(ligar|ligacao|liga|telefonar|telefonema)\b/.test(t)) return "ligar";
-  if (/\b(proposta|orcamento|cotacao)\b/.test(t)) return "proposta";
+  if (/\b(ligar|ligacao|liga|ligo|telefonar|telefonema)\b/.test(t)) return "ligar";
+  if (/\b(proposta|orcamento|cotacao)\b/.test(t) && !/\bcobr/.test(t)) return "proposta";
   if (/\bamostras?\b/.test(t)) return "amostra";
-  if (/\b(visita|visitar|passar la|passo la|voltar na obra|ir na obra|voltar la)\b/.test(t)) return "visita";
-  if (/\b(mensagem|msg|whats|whatsapp|zap)\b/.test(t)) return "mensagem";
+  if (/\b(mensagem|msg|whats|whatsapp|zap|cobrar|cobro|cobranca)\b/.test(t)) return "mensagem";
+  if (/\b(visita|visitar|visito|passar la|passo la|passar na obra|ir na obra|voltar|volto|voltarei)\b/.test(t)) return "visita";
   return null;
+}
+
+/** O vendedor contou o fim de uma venda? "perdido" vem antes: "fechou com outro" é perda. */
+export function resultado(texto: string): "ganho" | "perdido" | null {
+  const t = norm(texto);
+  if (/\b(nao tem interesse|sem interesse|nao tem mais interesse|nao quer|nao querem|nao vai comprar|nao vao comprar|comprou de outro|comprou com outro|comprou do concorrente|comprou em outro|fechou com outro|fechou com o concorrente|fechou com a concorrencia|perdi|perdemos|desistiu|desistiram|obra parada|obra parou|obra cancelada)\b/.test(t)) return "perdido";
+  if (/\b(fechou|fechei|fechamos|fecharam|comprou|compraram|vendi|vendemos|pedido fechado|virou cliente|ganhei|ganhamos|bateu o martelo)\b/.test(t) && !/\b(nao|ainda nao|se|quando|talvez|vai ver|quer saber)\b.{0,25}\b(fechou|fechei|fechamos|comprou|compraram)\b/.test(t)) return "ganho";
+  return null;
+}
+export function motivoPerda(texto: string): string {
+  const t = norm(texto);
+  if (/^(outro|outros|nao sei|sei la|nada|n|nao)$/.test(t.replace(/[.!]+$/g, ""))) return "sem interesse";
+  if (/\b(preco|caro|valor|desconto)\b/.test(t)) return "preço";
+  if (/\b(outro|concorrente|concorrencia)\b/.test(t)) return "comprou de outro";
+  if (/\b(parada|parou|cancelada|cancelou|embargada)\b/.test(t)) return "obra parada";
+  if (/\b(nao respondeu|nao responde|sumiu|sem resposta)\b/.test(t)) return "não respondeu";
+  if (/\b(duplicad|repetid|errad|erro|engano)\w*\b/.test(t)) return "duplicado ou erro";
+  return texto.replace(/\s+/g, " ").trim().slice(0, 60) || "sem interesse";
+}
+/** O texto conta uma conversa que já aconteceu (e não só um plano)? Então vale como contato de hoje. */
+export function ehRelato(texto: string): boolean {
+  return /\b(falei|conversei|liguei|visitei|passei|estive|mandei|enviei|entreguei|levei|encontrei|respondeu|atendeu|retornou|disse|falou|pediu|pediram|quer|querem|gostou|gostaram|achou|aprovou|aprovaram|reuniao|fechou|fechei|comprou)\b/.test(norm(texto));
+}
+/** "mandei a proposta" muda a etapa para Proposta enviada. */
+export function mandouProposta(texto: string): boolean { return /\b(mandei|enviei|entreguei|passei|fiz)\b.{0,30}\b(proposta|orcamento|cotacao)\b/.test(norm(texto)); }
+export const FASES = ["Fundação", "Estrutura", "Alvenaria", "Acabamento", "Entregue"];
+export function achaFase(texto: string): string | null {
+  const t = norm(texto);
+  if (/\b(fundacao|terraplanagem|terraplenagem|estacas?|escavacao)\b/.test(t)) return "Fundação";
+  if (/\b(estrutura|lajes?|concretagem|subindo)\b/.test(t)) return "Estrutura";
+  if (/\b(alvenaria|reboco|levantando parede|emboco)\b/.test(t)) return "Alvenaria";
+  if (/\b(fase de acabamento|no acabamento|em acabamento|chegou no acabamento|assentando|assentamento)\b/.test(t)) return "Acabamento";
+  if (/\b(obra entregue|ja entregou|entregaram a obra|habite-se|habite se)\b/.test(t)) return "Entregue";
+  return null;
+}
+/** Guarda as palavras do vendedor como lembrete quando elas dizem o que fazer ("cobrar a proposta em 3 dias"). */
+export function notaDoTexto(texto: string): string | null {
+  const t = norm(texto);
+  if (!/\b(cobrar|confirmar|perguntar|levar|mostrar|pegar|ver se|saber se|lembrar|avisar|entregar|buscar)\b/.test(t)) return null;
+  const limpa = texto.replace(/\s+/g, " ").trim().replace(/[.,;]+$/, "");
+  return limpa.length > 3 ? limpa.slice(0, 100) : null;
+}
+/** Próximo passo sugerido pelo que acabou de ser feito. */
+export function sugerePasso(feita: string, st: string | undefined, hoje: string, temTel: boolean): { acao: string; data: string; nota: string | null } {
+  if ((st || "").startsWith("Cliente")) return { acao: temTel ? "mensagem" : "visita", data: somaDias(hoje, 60), nota: "perguntar se tem obra nova" };
+  if (feita === "proposta") return { acao: temTel ? "mensagem" : "visita", data: somaDias(hoje, 3), nota: "cobrar retorno da proposta" };
+  if (feita === "amostra") return { acao: temTel ? "ligar" : "visita", data: somaDias(hoje, 5), nota: "saber o que acharam da amostra" };
+  if (feita === "visita") return { acao: "visita", data: somaDias(hoje, 15), nota: null };
+  return { acao: temTel ? "mensagem" : "visita", data: somaDias(hoje, 7), nota: null };
+}
+export function passoFalado(s: { acao: string; data: string; nota: string | null }, hoje: string): string {
+  return (s.nota ? s.nota : ACOES[s.acao].toLowerCase()) + " " + dataFalada(s.data, hoje);
 }
 
 export function achaTelefone(texto: string): string | null {
@@ -114,7 +174,7 @@ export function parseHora(texto: string): string | null {
   return String(h).padStart(2, "0") + ":" + String(Math.floor(min / 15) * 15).padStart(2, "0");
 }
 
-export type Intencao = "apagar" | "recuperar" | "comecar" | "feito" | "outrodia" | "cancelar" | "semresposta" | "pausa" | "continuar" | "tarefas" | "painel" | "ajuda" | "nada" | "hora" | null;
+export type Intencao = "apagar" | "recuperar" | "comecar" | "feito" | "outrodia" | "cancelar" | "semresposta" | "pausa" | "continuar" | "tarefas" | "painel" | "ajuda" | "nada" | "hora" | "parados" | null;
 export function intencao(texto: string): Intencao {
   const t = norm(texto).replace(/[.!]+$/g, "");
   if (!t) return null;
@@ -127,6 +187,7 @@ export function intencao(texto: string): Intencao {
   if (/^(podemos comecar|pode comecar|vamos comecar|comecar|comeca|comece|ok|okay|sim|bora|vamos|pode|podemos|manda|pode mandar|iniciar|s)$/.test(t)) return "comecar";
   if (/^(pausa|pausar|parar|para|chega|mais tarde|continua depois|continuo depois|depois eu continuo|depois)$/.test(t)) return "pausa";
   if (/^(continuar|continua|seguir|retomar|proxima|proximo|voltei)$/.test(t)) return "continuar";
+  if (/^(parados|clientes parados|triagem|arrumar|arrumar a lista|sem data)$/.test(t)) return "parados";
   if (/^(tarefas|minhas tarefas|hoje|resumo|agenda|meu dia|o que tenho hoje|o que tenho pra hoje|o que tenho para hoje)\??$/.test(t)) return "tarefas";
   if (/^(painel|meu painel|link|link do painel|abrir painel|sistema|acessar painel)$/.test(t)) return "painel";
   if (/^(ajuda|menu|help|comandos|como funciona|\?)$/.test(t)) return "ajuda";
@@ -136,18 +197,23 @@ export function intencao(texto: string): Intencao {
 }
 
 // ---------- obras
-export type Obra = { id: string; emp: string; cont?: string | null; tel?: string | null; bai?: string | null; obs?: string | null; st?: string; ult?: string | null; prox?: string | null; acao?: string | null; acao_nota?: string | null; hist?: { d: string; t: string }[] };
+export type Obra = { id: string; emp: string; cont?: string | null; tel?: string | null; bai?: string | null; obs?: string | null; st?: string; ult?: string | null; prox?: string | null; acao?: string | null; acao_nota?: string | null; hist?: { d: string; t: string }[]; fase?: string | null; tentativas?: number | null; ender?: string | null };
 
 export function quem(o: Obra): string { return String(o.cont || "").split(/[;\/]/)[0].replace(/\(.*?\)/g, "").trim(); }
 export function acaoDe(o: Obra): string { return o.acao && ACOES[o.acao] ? o.acao : "mensagem"; }
 export function comHist(o: Obra, texto: string, hoje: string) { return [{ d: hoje, t: texto }, ...(o.hist || [])].slice(0, 50); }
 
-export function linkZap(o: Obra): string | null {
+export function linkZap(o: Obra, texto?: string | null): string | null {
   for (const parte of String(o.tel || "").split(/[;\/]/)) {
     const d = parte.replace(/\(.*?\)/g, "").replace(/\D/g, "");
-    if (d.length === 11 && d[2] === "9") return "https://wa.me/55" + d;
+    if (d.length === 11 && d[2] === "9") return "https://wa.me/55" + d + (texto ? "?text=" + encodeURIComponent(texto) : "");
   }
   return null;
+}
+const PESO: Record<string, number> = { "Em negociação": 0, "Proposta enviada": 1, "Cliente": 2, "Contato feito": 3 };
+/** Negociação e proposta primeiro; depois, a mais atrasada. */
+export function ordenaTarefas<T extends Obra>(ts: T[]): T[] {
+  return [...ts].sort((a, b) => (PESO[a.st || ""] ?? 5) - (PESO[b.st || ""] ?? 5) || String(a.prox || "").localeCompare(String(b.prox || "")));
 }
 
 /** "12 tarefas: 5 mensagens, 4 ligações, 2 propostas e 1 visita (3 atrasadas)" */
@@ -162,47 +228,88 @@ export function resumoTarefas(tarefas: Obra[], hoje: string): string {
   return (n === 1 ? "1 tarefa: " : n + " tarefas: ") + lista + (atras ? ` (${atras} ${atras === 1 ? "atrasada" : "atrasadas"})` : "");
 }
 
-export function sugestao(o: Obra): string {
+/** Texto que já vai digitado na conversa com o cliente (o vendedor só confere e envia). */
+export function mensagemPronta(o: Obra): string | null {
   const n = quem(o).split(" ")[0], oi = n ? `Oi, ${n}, tudo bem?` : "Oi, tudo bem?";
+  const k = acaoDe(o), nota = norm(o.acao_nota || "");
+  if (k === "proposta") return `${oi} Acabei de te mandar a proposta. Consegue olhar até amanhã?`;
+  if (k !== "mensagem") return null;
+  if (/\bcobr|retorno da proposta\b/.test(nota)) return `${oi} Conseguiu olhar a proposta que te mandei? Qualquer dúvida, é só me falar.`;
+  if (/\bobra nova\b/.test(nota)) return `${oi} Passando para saber se deu tudo certo com o material e se tem obra nova a caminho.`;
+  if (/\bentrega|chegou\b/.test(nota)) return `${oi} Passando para confirmar se o material chegou certinho.`;
+  return `${oi} Passando para saber como está o andamento da obra e se já posso te ajudar com o acabamento.`;
+}
+export function sugestao(o: Obra): string {
   switch (acaoDe(o)) {
     case "ligar": return "Ligue e combine o próximo passo ainda na ligação.";
-    case "proposta": return `Envie a proposta e avise: "${oi} Acabei de te mandar a proposta. Consegue olhar até amanhã?"`;
+    case "proposta": return "Envie a proposta e avise pelo WhatsApp que mandou.";
     case "amostra": return "Leve a amostra e já pergunte quando eles decidem o acabamento.";
-    case "visita": return "Passe na obra, veja em que fase está e pegue o nome de quem decide a compra.";
-    default: return `Mande algo curto: "${oi} Passando para saber como está o andamento da obra e se já posso te ajudar com o acabamento."`;
+    case "visita": return "Passe na obra, veja em que fase está e pegue o nome e o telefone de quem decide a compra.";
+    default: return "Mande algo curto e pergunte como está a obra.";
   }
+}
+const curta = (t: string, n = 130) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
+function ultimas(o: Obra, n: number): string[] {
+  return (o.hist || []).filter((h) => !/^Próximo passo:|^Etapa:|^Adiada|^Nome informado|^Dados/.test(h.t)).slice(0, n)
+    .map((h) => `• ${h.d.slice(8, 10)}/${h.d.slice(5, 7)}: ${curta(h.t.replace(/^Cliente criado pelo WhatsApp: /, ""))}`);
+}
+function haQuanto(o: Obra, hoje: string): string | null {
+  if (!o.ult) return null;
+  const d = Math.max(0, difDias(hoje, o.ult));
+  return d === 0 ? "hoje" : d === 1 ? "ontem" : `há ${d} dias`;
 }
 
 export function textoTarefa(o: Obra, i: number, total: number, hoje: string): string {
-  const k = acaoDe(o), n = quem(o), linhas: string[] = [];
-  linhas.push(`*${i}/${total} · ${ACOES[k].toUpperCase()}*`);
-  linhas.push(n ? `*${n}* — ${o.emp}` : `*${o.emp}*`);
-  if (o.bai) linhas.push(o.bai);
-  const zap = linkZap(o);
-  if (o.tel) linhas.push("Tel.: " + o.tel + (zap ? "\nAbrir conversa: " + zap : ""));
-  else linhas.push("Sem telefone anotado.");
-  if (o.prox && o.prox < hoje) { const d = difDias(hoje, o.prox); linhas.push(`Atrasada ${d} ${d === 1 ? "dia" : "dias"}.`); }
-  if (o.ult) { const d = Math.max(0, difDias(hoje, o.ult)); linhas.push("Último contato: " + (d === 0 ? "hoje" : d === 1 ? "ontem" : `há ${d} dias`) + "."); }
+  const k = acaoDe(o), n = quem(o), linhas: string[] = [], semTel = !o.tel && (k === "ligar" || k === "mensagem");
+  linhas.push(`*${i}/${total} · ${semTel ? "PEGAR O CONTATO" : ACOES[k].toUpperCase()}*`);
+  linhas.push((n ? `*${n}* — ${o.emp}` : `*${o.emp}*`) + (o.bai ? ` · ${o.bai}` : ""));
   if (o.acao_nota) linhas.push("Lembrete: " + o.acao_nota);
-  const hist = (o.hist || []).filter((h) => !/^Próximo passo:|^Etapa:/.test(h.t)).slice(0, 3).map((h) => `• ${h.d.slice(8, 10)}/${h.d.slice(5, 7)}: ${h.t}`);
-  if (hist.length) linhas.push("Histórico:\n" + hist.join("\n"));
-  else if (o.obs) linhas.push("Anotação: " + o.obs);
-  linhas.push("Sugestão: " + sugestao(o));
-  let txt = linhas.join("\n");
-  if (txt.length > 1000) txt = txt.slice(0, 997) + "...";
-  return txt;
+  const ha = haQuanto(o, hoje), extra: string[] = [];
+  if (o.prox && o.prox < hoje) { const d = difDias(hoje, o.prox); extra.push(`atrasada ${d} ${d === 1 ? "dia" : "dias"}`); }
+  if (ha) extra.push("último contato " + ha);
+  if (o.fase) extra.push("obra em fase de " + o.fase.toLowerCase());
+  if (o.tentativas) extra.push(`${o.tentativas} ${o.tentativas === 1 ? "tentativa" : "tentativas"} sem resposta`);
+  if (extra.length) linhas.push(extra.join(" · ").replace(/^./, (c) => c.toUpperCase()) + ".");
+  const hist = ultimas(o, 2);
+  if (hist.length) linhas.push(hist.join("\n")); else if (o.obs) linhas.push("• " + curta(o.obs));
+  if (semTel) linhas.push("Não tenho o telefone dele. Passe na obra e pegue o contato de quem decide, ou me mande o número agora.");
+  else {
+    const pronta = mensagemPronta(o), zap = linkZap(o, pronta);
+    if (o.tel) linhas.push("Tel.: " + o.tel);
+    if (zap) linhas.push((pronta ? "Abrir a conversa com a mensagem pronta: " : "Abrir a conversa: ") + zap);
+    linhas.push("Dica: " + sugestao(o));
+  }
+  return linhas.join("\n").slice(0, 1500);
+}
+/** Cliente parado (sem data para voltar), mostrado na triagem. */
+export function textoParado(o: Obra, i: number, total: number, hoje: string): string {
+  const n = quem(o), linhas: string[] = [], quente = o.st === "Em negociação" || o.st === "Proposta enviada";
+  linhas.push(`*Parado ${i}/${total}*`);
+  linhas.push((n ? `*${o.emp}* — ${n}` : `*${o.emp}*`) + (o.bai ? ` · ${o.bai}` : ""));
+  const ha = haQuanto(o, hoje);
+  linhas.push((quente ? `Está como ${String(o.st).toLowerCase()}` : "") + (ha ? (quente ? ", sem contato " : "Último contato ") + ha + "." : quente ? "." : ""));
+  const hist = ultimas(o, 1);
+  if (hist.length) linhas.push(hist[0]); else if (o.obs) linhas.push("• " + curta(o.obs));
+  if (!o.tel) linhas.push("Sem telefone anotado.");
+  linhas.push(quente ? "Ainda está de pé? Me diga quando você volta nele (_3 dias_, _sexta_) ou *sem interesse*. Para deixar para depois, *pular*." : "O que fazemos? Me diga quando você volta nele (_7 dias_, _6 meses_) ou *sem interesse*. Para deixar para depois, *pular*.");
+  return linhas.filter(Boolean).join("\n");
 }
 
-/** Sem IA: tira empresa, contato e telefone de uma anotação solta. */
-export function extraiAnotacao(texto: string): { emp: string; cont: string | null; tel: string | null } {
+/** Sem IA: tira empresa, contato, telefone e bairro de uma anotação solta. */
+export function extraiAnotacao(texto: string): { emp: string; cont: string | null; tel: string | null; bai: string | null } {
   const tel = achaTelefone(texto);
   const primeira = texto.split(/\n/)[0];
   let emp = primeira.split(/[,;]| - | – /)[0];
   if (tel) emp = emp.replace(tel, "");
-  emp = emp.replace(/\s+/g, " ").trim().slice(0, 80);
+  emp = emp.replace(/\s+/g, " ").trim();
+  let bai: string | null = null;
+  const NOME = "([A-ZÀ-Ú][\\wÀ-ú]+(?:\\s+(?:d[aeo]s?\\s+)?[A-ZÀ-Ú][\\wÀ-ú]+){0,2})";
+  const b = emp.match(new RegExp("\\s+(?:no|na|em|bairro)\\s+" + NOME + "$")) || texto.match(new RegExp("\\b(?:obra|fica|bairro)\\s+(?:no|na|em)\\s+" + NOME));
+  if (b) { bai = b[1]; if (emp.endsWith(b[0])) emp = emp.slice(0, -b[0].length).trim(); }
+  emp = emp.slice(0, 80);
   if (emp.length < 2) emp = texto.replace(/\s+/g, " ").trim().slice(0, 80);
-  const c = texto.match(/(?:falar com|contato|falei com|conversei com|eng\.?|engenheir[oa]|arquitet[oa]|compras?:?)\s+(?:o |a )?([A-ZÀ-Ú][\wÀ-ú]+(?:\s+[A-ZÀ-Ú][\wÀ-ú]+)?)/);
-  return { emp, cont: c ? c[1] : null, tel };
+  const c = texto.match(new RegExp("(?:falar com|contato|falei com|conversei com|procurar|eng\\.?|engenheir[oa]|arquitet[oa]|mestre de obras?|mestre|comprador[a]?|encarregad[oa]|responsavel|responsável|don[oa]|sr\\.?|sra\\.?|compras?:?)\\s+(?:[oaé]\\s+|é\\s+[oa]\\s+)?" + NOME));
+  return { emp, cont: c ? c[1] : null, tel, bai };
 }
 
 const GENERICAS = /\b(construtora|construcoes|construcao|engenharia|eng|incorporadora|incorporacao|incorporacoes|empreendimentos|empreendimento|obra|obras|residencial|residence|edificio|ed|grupo|ltda|spe|da|de|do|e)\b/g;
@@ -229,6 +336,8 @@ export const AJUDA = [
   "*Como falar comigo*",
   "• Me conte do cliente do jeito que for mais fácil: texto, áudio, foto da placa ou o contato dele. Eu guardo tudo.",
   "• *tarefas*: o que você tem para hoje",
+  "• *parados*: vamos arrumar os clientes que estão sem data para voltar",
+  "• Me conte quando *fechou* uma venda ou quando o cliente *não tem interesse*",
   "• Em cada tarefa: *feito*, *farei outro dia*, *cancele essa tarefa* ou *não respondeu*",
   "• *pausa* e *continuar*: para parar e voltar à lista",
   "• *apagar* e o nome do cliente: tira da sua lista (dá para *recuperar* depois)",

@@ -50,7 +50,7 @@ async function chamaZapi(tel: string, texto: string): Promise<{ ok: boolean; err
   } catch (e) { return { ok: false, erro: String(e).slice(0, 300) }; }
 }
 // Na Z-API não usamos botões (em conexão não oficial eles falham): a mensagem diz o que responder.
-const DICA: Record<string, string> = { feito: "Responda *feito*, *outro dia* ou *cancelar*.", comecar: "Responda *ok* para começar.", achei_sim: "Responda *sim* ou *não*." };
+const DICA: Record<string, string> = { feito: "Responda *feito*, *outro dia*, *não respondeu* ou *cancelar tarefa*.", comecar: "Responda *ok* para começar.", achei_sim: "Responda *sim* ou *não*." };
 async function envia(tel: string, texto: string, botoes?: Botao[]) {
   if (USA_ZAPI) {
     const completo = botoes && botoes.length && DICA[botoes[0][0]] ? texto + "\n\n" + DICA[botoes[0][0]] : texto;
@@ -70,9 +70,11 @@ async function enviaModelo(tel: string, nome: string, params: string[], resumo: 
 }
 
 // ---------- banco
-type Perfil = { id: string; nome: string; telefone: string; hora_manha: string; conversa: Record<string, any>; ultima_msg_em: string | null };
+type Perfil = { id: string; nome: string; telefone: string; hora_manha: string; conversa: Record<string, any>; ultima_msg_em: string | null; dias?: number[] | null };
 type Midia = { caminho: string | null; tipo: string | null; evento: string; rotulo: string };
-const CAMPOS = "id,emp,cont,tel,bai,ender,mail,obs,st,ult,prox,acao,acao_nota,hist,apagada_em";
+const CAMPOS = "id,emp,cont,tel,bai,ender,mail,obs,st,ult,prox,acao,acao_nota,hist,apagada_em,fase,tentativas,motivo,triagem_em";
+const dia = (p: Perfil, iso: string) => L.ajustaDia(iso, p.dias);
+const SIM = /^(sim|s|pode|pode ser|pode sim|isso|isso mesmo|ok|okay|beleza|blz|fechado|combinado|bora|claro)$/;
 async function obra(id: string, dono: string, comApagadas = false): Promise<(L.Obra & { apagada_em?: string | null; ender?: string | null; mail?: string | null }) | null> {
   const { data } = await db.from("obras").select(CAMPOS).eq("id", id).eq("dono", dono).maybeSingle();
   if (!data || (!comApagadas && (data as any).apagada_em)) return null;
@@ -80,7 +82,13 @@ async function obra(id: string, dono: string, comApagadas = false): Promise<(L.O
 }
 async function tarefasDeHoje(dono: string, hoje: string): Promise<L.Obra[]> {
   const { data } = await db.from("obras").select(CAMPOS).eq("dono", dono).is("apagada_em", null).neq("st", "Sem interesse").lte("prox", hoje).order("prox").limit(200);
-  return (data as L.Obra[]) ?? [];
+  return L.ordenaTarefas((data as L.Obra[]) ?? []);
+}
+/** Clientes sem data para voltar, na ordem em que vale a pena olhar: negociação parada, depois quem tem telefone e contato mais recente. */
+async function parados(dono: string): Promise<L.Obra[]> {
+  const { data } = await db.from("obras").select(CAMPOS).eq("dono", dono).is("apagada_em", null).is("prox", null).neq("st", "Sem interesse").limit(1000);
+  const peso = (o: any) => (o.st === "Em negociação" || o.st === "Proposta enviada" ? 0 : 1);
+  return ((data as any[]) ?? []).sort((a, b) => peso(a) - peso(b) || String(a.triagem_em || "").localeCompare(String(b.triagem_em || "")) || (a.tel ? 0 : 1) - (b.tel ? 0 : 1) || String(b.ult || "").localeCompare(String(a.ult || "")));
 }
 const salvaConversa = (p: Perfil) => db.from("perfis").update({ conversa: p.conversa }).eq("id", p.id);
 
@@ -215,18 +223,33 @@ async function cadastro(tel: string, chave: string, texto: string, ehTexto: bool
 }
 
 // ---------- fila de tarefas
+const PEDE_TRIAGEM = (n: number) => `Você tem ${n} ${n === 1 ? "cliente parado" : "clientes parados"}, sem data para voltar. Vamos arrumar ${Math.min(n, 10)} agora? É rápido: eu mostro um por vez e você me diz quando volta nele.`;
+async function ofereceTriagem(p: Perfil, hoje: string, antes: string): Promise<boolean> {
+  const n = (await parados(p.id)).length;
+  if (!n) return false;
+  p.conversa = { ...(p.conversa.ultima ? { ultima: p.conversa.ultima } : {}), aguarda: "tri_ok", triDia: hoje };
+  await salvaConversa(p);
+  await envia(p.telefone, antes + PEDE_TRIAGEM(n) + "\n\nResponda *ok* ou *hoje não*.");
+  return true;
+}
 async function resumoDoDia(p: Perfil, hoje: string) {
   const ts = await tarefasDeHoje(p.id, hoje);
   if (!ts.length) {
-    const { count } = await db.from("obras").select("id", { count: "exact", head: true }).eq("dono", p.id).is("prox", null).is("apagada_em", null).neq("st", "Sem interesse");
-    return envia(p.telefone, "Hoje você não tem nada pendente." + (count ? ` Mas tem ${count} ${count === 1 ? "cliente" : "clientes"} sem data para voltar. Me diga quando voltar em cada um (ex.: _Conup em 15 dias_) ou veja no *painel*.` : " Quando aparecer cliente novo, é só me contar."));
+    if (await ofereceTriagem(p, hoje, "Hoje você não tem tarefa marcada.\n\n")) return;
+    return envia(p.telefone, "Hoje você não tem nada pendente. Quando aparecer cliente novo, é só me contar.");
   }
-  return envia(p.telefone, `Hoje você tem ${L.resumoTarefas(ts, hoje)}.\n\nPodemos começar? Vou te mandar tarefa por tarefa, e você vai me falando *feito*, *cancele essa tarefa* ou *farei outro dia*.`, BT_COMECAR);
+  return envia(p.telefone, `Hoje você tem ${L.resumoTarefas(ts, hoje)}.\n\nPodemos começar? Vou te mandar tarefa por tarefa, e você vai me falando *feito*, *outro dia*, *não respondeu* ou *cancelar tarefa*.`, BT_COMECAR);
 }
-async function comeca(p: Perfil, hoje: string) {
+const LIMITE = 15;
+async function comeca(p: Perfil, hoje: string, todas = false) {
   const ts = await tarefasDeHoje(p.id, hoje);
-  if (!ts.length) { p.conversa = {}; await salvaConversa(p); return resumoDoDia(p, hoje); }
-  p.conversa = { fila: ts.map((o) => o.id), i: 0, feitas: 0 };
+  if (!ts.length) { p.conversa = p.conversa.ultima ? { ultima: p.conversa.ultima } : {}; await salvaConversa(p); return resumoDoDia(p, hoje); }
+  if (ts.length > LIMITE && !todas) {
+    p.conversa = { ...(p.conversa.ultima ? { ultima: p.conversa.ultima } : {}), triDia: p.conversa.triDia, aguarda: "dividir" };
+    await salvaConversa(p);
+    return envia(p.telefone, `São ${ts.length} tarefas, é bastante para um dia. Quer fazer as ${LIMITE} mais importantes hoje e deixar as outras ${ts.length - LIMITE} para o próximo dia? Responda *dividir* ou *todas*.`);
+  }
+  p.conversa = { fila: ts.map((o) => o.id), i: 0, feitas: 0, triDia: p.conversa.triDia };
   return mandaTarefa(p, hoje);
 }
 async function mandaTarefa(p: Perfil, hoje: string): Promise<void> {
@@ -234,25 +257,106 @@ async function mandaTarefa(p: Perfil, hoje: string): Promise<void> {
   while (c.fila && c.i < c.fila.length) {
     const o = await obra(c.fila[c.i], p.id);
     if (o && o.prox && o.prox <= hoje && o.st !== "Sem interesse") {
-      c.atual = o.id; c.ultima = o.id; c.pausada = false; delete c.aguarda;
+      c.atual = o.id; c.ultima = o.id; c.pausada = false; delete c.aguarda; delete c.sug;
       await salvaConversa(p);
       return envia(p.telefone, L.textoTarefa(o, c.i + 1, c.fila.length, hoje), BT_TAREFA);
     }
     c.i++;
   }
-  const total = c.fila ? c.fila.length : 0, feitas = c.feitas || 0, ultima = c.ultima;
-  p.conversa = ultima ? { ultima } : {}; await salvaConversa(p);
-  return envia(p.telefone, `Pronto, acabou por hoje! Você passou pelas ${total} tarefas e fez ${feitas}. Pode ficar tranquilo que do resto eu lembro.\n\nSe aparecer cliente novo, é só me contar.`);
+  const total = c.fila ? c.fila.length : 0, feitas = c.feitas || 0, ultima = c.ultima, jaOfereceu = c.triDia === hoje;
+  p.conversa = { ...(ultima ? { ultima } : {}), triDia: c.triDia }; await salvaConversa(p);
+  const fim = `Pronto, acabaram as tarefas de hoje! Você passou por ${total} e fez ${feitas}. Do resto eu lembro.\n\n`;
+  if (!jaOfereceu && (await ofereceTriagem(p, hoje, fim))) return;
+  return envia(p.telefone, fim + "Se aparecer cliente novo, é só me contar.");
 }
 async function avanca(p: Perfil, hoje: string) { p.conversa.i = (p.conversa.i || 0) + 1; delete p.conversa.atual; return mandaTarefa(p, hoje); }
 
 async function aplicaProximoPasso(p: Perfil, o: L.Obra, texto: string, hoje: string): Promise<boolean> {
-  const data = L.achaData(texto, hoje);
-  if (!data) return false;
-  const acao = L.achaAcao(texto) || "mensagem";
-  await altera(p, o, { prox: data, acao, acao_nota: null }, `Próximo passo: ${L.ACOES[acao]} em ${L.br(data)}`, hoje);
-  await envia(p.telefone, `Combinado. *${o.emp}*: ${L.ACOES[acao].toLowerCase()} ${L.dataFalada(data, hoje)}. Eu te lembro.`);
+  const pedida = L.achaData(texto, hoje);
+  if (!pedida) return false;
+  const data = dia(p, pedida), acao = L.achaAcao(texto) || (o.tel ? "mensagem" : "visita"), nota = L.notaDoTexto(texto);
+  await altera(p, o, { prox: data, acao, acao_nota: nota, tentativas: 0 }, `Próximo passo: ${L.ACOES[acao]} em ${L.br(data)}` + (nota ? ` (${nota})` : ""), hoje);
+  o.prox = data; o.acao = acao;
+  if (!o.tel && (acao === "ligar" || acao === "mensagem")) p.conversa.pedeTel = o.id;
+  await envia(p.telefone, `Combinado. *${o.emp}*: ${L.ACOES[acao].toLowerCase()} ${L.dataFalada(data, hoje)}${data !== pedida ? " (passei para o seu próximo dia de trabalho)" : ""}. Eu te lembro.`);
   return true;
+}
+async function aplicaSugestao(p: Perfil, o: L.Obra, hoje: string) {
+  const s = p.conversa.sug; delete p.conversa.sug;
+  await altera(p, o, { prox: s.data, acao: s.acao, acao_nota: s.nota, tentativas: 0 }, `Próximo passo: ${L.ACOES[s.acao]} em ${L.br(s.data)}` + (s.nota ? ` (${s.nota})` : ""), hoje);
+  await envia(p.telefone, `Combinado. *${o.emp}*: ${L.passoFalado(s, hoje)}. Eu te lembro.`);
+}
+/** Tira o cliente da lista, guardando o motivo. Nada é apagado. */
+async function fora(p: Perfil, o: L.Obra, motivo: string, hoje: string) {
+  await altera(p, o, { apagada_em: new Date().toISOString(), motivo, prox: null, acao: null, acao_nota: null }, "Cliente fora da lista: " + motivo, hoje, "apagou");
+  const c = p.conversa; if (c.ultima === o.id) delete c.ultima;
+  await envia(p.telefone, `Tirei *${o.emp}* da sua lista (${motivo}). Tudo dele continua guardado. Se mudar, escreva *recuperar ${o.emp}*.`);
+}
+/** Depois de resolver um cliente, segue de onde estava: próxima tarefa, próximo parado ou nada. */
+async function segue(p: Perfil, id: string, hoje: string) {
+  const c = p.conversa;
+  if (c.aguarda && c.obra === id) { delete c.aguarda; delete c.obra; delete c.depoisAvanca; delete c.sug; }
+  if (c.atual === id && !c.pausada) return avanca(p, hoje);
+  if (c.tri && c.tri.atual === id) { c.tri.i++; return mandaParado(p, hoje); }
+  return salvaConversa(p);
+}
+async function ganhou(p: Perfil, o: L.Obra, texto: string, hoje: string) {
+  const c = p.conversa, data = dia(p, L.somaDias(hoje, 7)), acao = o.tel ? "ligar" : "visita", nota = "pós-venda: confirmar se chegou tudo certo e perguntar da próxima obra";
+  await registra(p.id, o.id, "vendedor", "nota", texto);
+  await altera(p, o, { st: "Cliente", ult: hoje, tentativas: 0, prox: data, acao, acao_nota: nota }, "Venda fechada", hoje);
+  if (c.atual === o.id) c.feitas = (c.feitas || 0) + 1;
+  if (c.tri && c.tri.atual === o.id) c.tri.feitas = (c.tri.feitas || 0) + 1;
+  c.ultima = o.id;
+  await envia(p.telefone, `Parabéns pela venda! *${o.emp}* agora é cliente.\n\nJá deixei marcado: ${L.dataFalada(data, hoje)}, ${acao === "ligar" ? "ligar" : "passar lá"} para confirmar se chegou tudo certo e perguntar da próxima obra. Depois eu te lembro dele de tempos em tempos.`);
+  return segue(p, o.id, hoje);
+}
+async function perdeu(p: Perfil, o: L.Obra, texto: string, hoje: string) {
+  const c = p.conversa;
+  await registra(p.id, o.id, "vendedor", "nota", texto);
+  if (c.tri && c.tri.atual === o.id) { // na triagem é direto, para não travar a fila
+    c.tri.feitas = (c.tri.feitas || 0) + 1;
+    await fora(p, o, L.motivoPerda(texto.replace(/sem interesse|n[aã]o tem interesse/gi, "").trim() || "outro"), hoje);
+    return segue(p, o.id, hoje);
+  }
+  const m = L.motivoPerda(texto), claro = ["preço", "comprou de outro", "obra parada", "não respondeu"].includes(m);
+  c.obra = o.id; c.depoisAvanca = c.atual === o.id && !c.pausada; delete c.sug;
+  if (claro) { c.motivo = m; c.aguarda = "retentar"; await salvaConversa(p); return envia(p.telefone, `Que pena, acontece. Anotei o motivo em *${o.emp}*: ${m}.\n\nQuer que eu te lembre de tentar de novo em 6 meses? Responda *sim* ou *não*.`); }
+  c.aguarda = "motivo"; await salvaConversa(p);
+  return envia(p.telefone, `Que pena, acontece. Qual foi o motivo com *${o.emp}*? Pode ser _preço_, _comprou de outro_, _obra parada_ ou _outro_.`);
+}
+/** Anotação do vendedor num cliente que já existe: guarda e, se for relato de conversa, conta como contato de hoje. */
+async function anotaEm(p: Perfil, o: L.Obra, texto: string, hoje: string, midia?: Midia | null, jaGuardado = false) {
+  if (!jaGuardado) await registra(p.id, o.id, "vendedor", midia?.evento || "nota", texto, midia);
+  const campos: Record<string, unknown> = { hist: L.comHist(o, (midia ? midia.rotulo + ": " : "") + texto.slice(0, 400), hoje) };
+  if (L.ehRelato(texto)) {
+    campos.ult = hoje; campos.tentativas = 0;
+    if (L.mandouProposta(texto) && o.st !== "Cliente" && o.st !== "Em negociação") campos.st = "Proposta enviada";
+    else if ((o.st || "Prospecção") === "Prospecção") campos.st = "Contato feito";
+  }
+  const fase = L.achaFase(texto); if (fase) campos.fase = fase;
+  const tel = !o.tel ? L.achaTelefone(texto) : null; if (tel) campos.tel = tel;
+  await db.from("obras").update(campos).eq("id", o.id).eq("dono", p.id);
+  Object.assign(o, campos);
+  return { tel };
+}
+
+// ---------- triagem dos clientes parados
+async function comecaTriagem(p: Perfil, hoje: string) {
+  const lista = await parados(p.id);
+  if (!lista.length) { delete p.conversa.aguarda; await salvaConversa(p); return envia(p.telefone, "Você não tem cliente parado: todos têm data para voltar. Muito bem!"); }
+  p.conversa = { ...(p.conversa.ultima ? { ultima: p.conversa.ultima } : {}), triDia: hoje, tri: { fila: lista.slice(0, 10).map((o) => o.id), i: 0, feitas: 0, total: lista.length } };
+  return mandaParado(p, hoje);
+}
+async function mandaParado(p: Perfil, hoje: string): Promise<void> {
+  const c = p.conversa, t = c.tri;
+  while (t && t.i < t.fila.length) {
+    const o = await obra(t.fila[t.i], p.id);
+    if (o && !o.prox) { t.atual = o.id; c.ultima = o.id; c.aguarda = "tri"; c.obra = o.id; await salvaConversa(p); return envia(p.telefone, L.textoParado(o, t.i + 1, t.fila.length, hoje)); }
+    t.i++;
+  }
+  const feitas = t?.feitas || 0, resto = Math.max(0, (await parados(p.id)).length);
+  p.conversa = { ...(c.ultima ? { ultima: c.ultima } : {}), triDia: hoje }; await salvaConversa(p);
+  return envia(p.telefone, `Pronto! Arrumamos ${feitas} ${feitas === 1 ? "cliente" : "clientes"} agora.` + (resto ? ` Ainda ${resto === 1 ? "falta 1 parado" : "faltam " + resto + " parados"}; amanhã a gente vê mais. Se quiser continuar já, escreva *parados*.` : " Não sobrou nenhum parado. Muito bem!"));
 }
 
 async function acaoNaTarefa(p: Perfil, it: string, texto: string, hoje: string) {
@@ -260,15 +364,16 @@ async function acaoNaTarefa(p: Perfil, it: string, texto: string, hoje: string) 
   if (!o) return envia(p.telefone, "Não tem tarefa aberta agora. Escreva *tarefas* para ver o seu dia.");
   const k = L.acaoDe(o);
   if (it === "feito") {
-    const campos: Record<string, unknown> = { ult: hoje, prox: null, acao: null, acao_nota: null };
-    if (k === "proposta") campos.st = "Proposta enviada"; else if ((o.st || "Prospecção") === "Prospecção") campos.st = "Contato feito";
+    const campos: Record<string, unknown> = { ult: hoje, prox: null, acao: null, acao_nota: null, tentativas: 0 };
+    if (k === "proposta" && o.st !== "Cliente" && o.st !== "Em negociação") campos.st = "Proposta enviada"; else if ((o.st || "Prospecção") === "Prospecção") campos.st = "Contato feito";
     await altera(p, o, campos, "Feito: " + L.ACOES[k] + (o.acao_nota ? ` (${o.acao_nota})` : ""), hoje);
-    c.feitas = (c.feitas || 0) + 1; c.aguarda = "proximo"; c.obra = o.id; c.depoisAvanca = true;
+    const s = L.sugerePasso(k, String(campos.st || o.st || ""), hoje, !!o.tel); s.data = dia(p, s.data);
+    c.feitas = (c.feitas || 0) + 1; c.aguarda = "proximo"; c.obra = o.id; c.depoisAvanca = true; c.sug = s;
     await salvaConversa(p);
-    return envia(p.telefone, `Muito bem! E agora, qual o próximo passo com *${o.emp}*?\nPode ser _mensagem em 7 dias_, _ligar sexta_, _voltar em 6 meses_. Se não tiver, diga *nada*.`);
+    return envia(p.telefone, `Muito bem! Próximo passo com *${o.emp}*: *${L.passoFalado(s, hoje)}*. Pode ser?\n\nResponda *sim*, ou me diga outro (_ligar sexta_, _6 meses_). Se não tiver, *nada*.`);
   }
   if (it === "outrodia") {
-    const data = L.achaData(texto, hoje); const nova = data && data > hoje ? data : L.somaDias(hoje, 1);
+    const data = L.achaData(texto, hoje); const nova = dia(p, data && data > hoje ? data : L.somaDias(hoje, 1));
     await altera(p, o, { prox: nova }, "Adiada para " + L.br(nova), hoje);
     await envia(p.telefone, `Tudo bem. *${o.emp}* ficou para ${L.dataFalada(nova, hoje)}.`);
     return avanca(p, hoje);
@@ -278,9 +383,16 @@ async function acaoNaTarefa(p: Perfil, it: string, texto: string, hoje: string) 
     await envia(p.telefone, `Cancelei essa tarefa. *${o.emp}* continua guardado, só ficou sem data para voltar.`);
     return avanca(p, hoje);
   }
-  const nova = L.somaDias(hoje, 3); // não respondeu: fecha o ciclo sozinha, voltando em 3 dias
-  await altera(p, o, { ult: hoje, prox: nova }, "Tentou contato, sem resposta. Volta em " + L.br(nova), hoje);
-  await envia(p.telefone, `Anotei que *${o.emp}* não respondeu. Não esquenta: eu te lembro de novo ${L.dataFalada(nova, hoje)}.`);
+  // não respondeu: 1ª vez volta em 3 dias; 2ª, em 7 e sugere ligar; 3ª, pergunta se desiste
+  const n = (o.tentativas || 0) + 1;
+  if (n >= 3) {
+    await altera(p, o, { ult: hoje, tentativas: n }, `Tentou contato, sem resposta (${n}ª vez)`, hoje);
+    c.aguarda = "desiste"; c.obra = o.id; c.depoisAvanca = true; await salvaConversa(p);
+    return envia(p.telefone, `Já são ${n} tentativas sem resposta com *${o.emp}*. O que fazemos? Responda *desisto* (eu tiro da lista) ou *tento em 30 dias*.`);
+  }
+  const nova = dia(p, L.somaDias(hoje, n === 1 ? 3 : 7)), ligar = n === 2 && k === "mensagem" && !!o.tel;
+  await altera(p, o, { ult: hoje, prox: nova, tentativas: n, ...(ligar ? { acao: "ligar" } : {}) }, `Tentou contato, sem resposta (${n}ª vez). Volta em ${L.br(nova)}`, hoje);
+  await envia(p.telefone, `Anotei que *${o.emp}* não respondeu. Não esquenta: eu te lembro de novo ${L.dataFalada(nova, hoje)}.` + (ligar ? " Dessa vez deixei como *ligar*, que costuma funcionar melhor." : ""));
   return avanca(p, hoje);
 }
 
@@ -295,9 +407,7 @@ async function anotacao(p: Perfil, texto: string, hoje: string, midia?: Midia | 
   const citada = texto ? L.obraCitada(texto, await listaObras(p.id)) : null;
   if (citada) {
     const o = (await obra(citada, p.id))!;
-    await registra(p.id, o.id, "vendedor", midia?.evento || "nota", texto, midia);
-    await db.from("obras").update({ hist: L.comHist(o, (midia ? midia.rotulo + ": " : "") + texto.slice(0, 400), hoje) }).eq("id", o.id).eq("dono", p.id);
-    o.hist = L.comHist(o, texto.slice(0, 400), hoje); c.ultima = o.id;
+    await anotaEm(p, o, texto, hoje, midia); c.ultima = o.id;
     if (await aplicaProximoPasso(p, o, texto, hoje)) return salvaConversa(p);
     if (o.prox) { await salvaConversa(p); return envia(p.telefone, `Guardei em *${o.emp}*. O combinado continua: ${L.ACOES[L.acaoDe(o)].toLowerCase()} ${L.dataFalada(o.prox, hoje)}.`); }
     c.aguarda = "proximo"; c.obra = o.id; c.depoisAvanca = false; await salvaConversa(p);
@@ -305,13 +415,14 @@ async function anotacao(p: Perfil, texto: string, hoje: string, midia?: Midia | 
   }
   // cliente novo
   const ia = dadosIA ?? (texto ? await claude(SIS_EXTRAI, [{ type: "text", text: texto }]) : null);
-  const base = texto ? L.extraiAnotacao(texto) : { emp: "", cont: null, tel: null };
+  const base = texto ? L.extraiAnotacao(texto) : { emp: "", cont: null, tel: null, bai: null };
   const semNome = !(ia?.emp || base.emp);
   const emp = String(ia?.emp || base.emp || `Cliente novo (${midia?.rotulo || "anotação"} de ${hoje.slice(8, 10)}/${hoje.slice(5, 7)})`).slice(0, 120);
-  const data = texto ? L.achaData(texto, hoje) : null, acao = data ? (L.achaAcao(texto) || "mensagem") : null;
+  const tel0 = ia?.tel || base.tel || null, pedida = texto ? L.achaData(texto, hoje) : null, data = pedida ? dia(p, pedida) : null;
+  const acao = data ? (L.achaAcao(texto) || (tel0 ? "mensagem" : "visita")) : null;
   const nova = {
-    dono: p.id, emp, cont: ia?.cont || base.cont, tel: ia?.tel || base.tel, bai: ia?.bai || null, ender: ia?.ender || null,
-    obs: texto ? texto.slice(0, 1000) : null, st: "Prospecção", pri: hoje, ult: hoje, n: 1, prox: data, acao,
+    dono: p.id, emp, cont: ia?.cont || base.cont, tel: tel0, bai: ia?.bai || base.bai || null, ender: ia?.ender || null, fase: texto ? L.achaFase(texto) : null,
+    obs: texto ? texto.slice(0, 1000) : null, st: "Prospecção", pri: hoje, ult: hoje, n: 1, prox: data, acao, acao_nota: data && texto ? L.notaDoTexto(texto.split(/[,;]/).slice(1).join(",")) : null,
     hist: [{ d: hoje, t: "Cliente criado pelo WhatsApp" + (texto ? ": " + texto.slice(0, 300) : " (" + (midia?.rotulo || "sem texto") + ")") }],
   };
   const { data: criada, error } = await db.from("obras").insert(nova).select("id").single();
@@ -324,7 +435,7 @@ async function anotacao(p: Perfil, texto: string, hoje: string, midia?: Midia | 
     c.aguarda = "nome"; c.obra = criada.id; await salvaConversa(p);
     return envia(p.telefone, `Guardei ${midia ? seu(midia.rotulo) : "a sua anotação"}. Só me diz uma coisa: qual o nome desse cliente ou dessa obra?`);
   }
-  if (data) { await salvaConversa(p); await envia(p.telefone, `Guardei *${emp}*${det ? " (" + det + ")" : ""}.\nCombinado: ${L.ACOES[acao!].toLowerCase()} ${L.dataFalada(data, hoje)}. Eu te lembro.`); }
+  if (data) { if (!tel0 && (acao === "ligar" || acao === "mensagem")) c.pedeTel = criada.id; await salvaConversa(p); await envia(p.telefone, `Guardei *${emp}*${det ? " (" + det + ")" : ""}.\nCombinado: ${L.ACOES[acao!].toLowerCase()} ${L.dataFalada(data, hoje)}. Eu te lembro.`); }
   else { c.aguarda = "proximo"; c.obra = criada.id; c.depoisAvanca = false; await salvaConversa(p); await envia(p.telefone, `Guardei *${emp}*${det ? " (" + det + ")" : ""}.\n${QUANDO}`); }
   return procuraNaInternet(p, criada.id);
 }
@@ -334,18 +445,17 @@ async function apaga(p: Perfil, texto: string, hoje: string) {
   const id = (resto && L.obraCitada(resto, await listaObras(p.id))) || (/\b(esse|essa|este|esta|ele|ela|ultimo|ultima)\b/.test(L.norm(resto || "esse")) ? (c.atual || c.ultima) : null);
   const o = id ? await obra(id, p.id) : null;
   if (!o) return envia(p.telefone, "Qual cliente você quer tirar da lista? Escreva *apagar* e o nome dele.");
-  await altera(p, o, { apagada_em: new Date().toISOString(), prox: null, acao: null, acao_nota: null }, "Cliente tirado da lista pelo vendedor", hoje, "apagou");
+  await altera(p, o, { apagada_em: new Date().toISOString(), motivo: "tirado pelo vendedor", prox: null, acao: null, acao_nota: null }, "Cliente tirado da lista pelo vendedor", hoje, "apagou");
   await envia(p.telefone, `Tirei *${o.emp}* da sua lista. Não perdi nada: tudo dele continua guardado. Se quiser de volta, escreva *recuperar ${o.emp}*.`);
-  if (c.atual === o.id) return avanca(p, hoje);
-  if (c.ultima === o.id) delete c.ultima; if (c.obra === o.id) { delete c.obra; delete c.aguarda; }
-  return salvaConversa(p);
+  if (c.ultima === o.id) delete c.ultima;
+  return segue(p, o.id, hoje);
 }
 async function recupera(p: Perfil, texto: string, hoje: string) {
   const resto = texto.replace(/^\S+\s*/, ""), apagadas = await listaObras(p.id, true);
   const id = resto ? L.obraCitada(resto, apagadas) : (apagadas.length === 1 ? apagadas[0].id : null);
   const o = id ? await obra(id, p.id, true) : null;
   if (!o) return envia(p.telefone, apagadas.length ? "Qual cliente você quer de volta? Escreva *recuperar* e o nome. Os que saíram da lista: " + apagadas.slice(0, 10).map((x) => x.emp).join(", ") + "." : "Você não tirou nenhum cliente da lista.");
-  await altera(p, o, { apagada_em: null }, "Cliente recuperado pelo vendedor", hoje, "recuperou");
+  await altera(p, o, { apagada_em: null, motivo: null, tentativas: 0 }, "Cliente recuperado pelo vendedor", hoje, "recuperou");
   p.conversa.ultima = o.id; p.conversa.aguarda = "proximo"; p.conversa.obra = o.id; p.conversa.depoisAvanca = false; await salvaConversa(p);
   return envia(p.telefone, `*${o.emp}* voltou para a sua lista, com tudo o que já tinha. ${QUANDO}`);
 }
@@ -385,6 +495,16 @@ async function leMensagem(p: Perfil, msg: any, legenda: string): Promise<{ texto
 
 // ---------- conversa com vendedor já cadastrado
 async function conversa(p: Perfil, msg: any, textoBruto: string, botao: string | null) {
+  await conversaInterna(p, msg, textoBruto, botao);
+  // ficou combinado ligar ou mandar mensagem para alguém sem telefone: pede o número, se não houver outra pergunta aberta
+  const c = p.conversa || {}, id = c.pedeTel;
+  if (!id) return;
+  delete c.pedeTel;
+  const livre = !c.aguarda && !(c.atual && !c.pausada) && !c.achado, o = livre ? await obra(id, p.id) : null;
+  if (o && !o.tel) { c.aguarda = "telefone"; c.obra = o.id; c.depoisAvanca = false; await salvaConversa(p); return envia(p.telefone, `Qual o telefone de *${o.emp}*? Se ainda não tiver, diga *não tenho*.`); }
+  return salvaConversa(p);
+}
+async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: string | null) {
   const hoje = L.hojeSP(), c = p.conversa || (p.conversa = {});
   let texto = textoBruto, midia: Midia | null = null, ia: any = null, guardado = false;
   const ehMidia = !["text", "interactive", "button"].includes(msg.type);
@@ -418,8 +538,8 @@ async function conversa(p: Perfil, msg: any, textoBruto: string, botao: string |
     const alvo = alvoId ? await obra(alvoId, p.id) : null;
     if (alvo) {
       await registra(p.id, alvo.id, "vendedor", midia.evento, texto || null, midia);
-      await db.from("obras").update({ hist: L.comHist(alvo, midia.rotulo + (texto ? ": " + texto.slice(0, 300) : " guardado"), hoje) }).eq("id", alvo.id).eq("dono", p.id);
-      if (!texto) return envia(p.telefone, `Guardei ${seu(midia.rotulo)} em *${alvo.emp}*.` + (c.aguarda === "nome" ? " Qual o nome desse cliente ou dessa obra?" : c.aguarda === "proximo" ? " " + QUANDO : ""), c.atual === alvo.id && !c.aguarda ? BT_TAREFA : undefined);
+      if (!texto) await db.from("obras").update({ hist: L.comHist(alvo, midia.rotulo + " guardado", hoje) }).eq("id", alvo.id).eq("dono", p.id);
+      if (!texto) return envia(p.telefone, `Guardei ${seu(midia.rotulo)} em *${alvo.emp}*.` + (c.aguarda === "nome" ? " Qual o nome desse cliente ou dessa obra?" : c.aguarda === "proximo" || c.aguarda === "tri" ? " " + QUANDO : ""), c.atual === alvo.id && !c.aguarda ? BT_TAREFA : undefined);
       // com texto (áudio transcrito), segue o fluxo normal abaixo, já com a mídia guardada
       midia = null; guardado = true;
     } else return anotacao(p, texto, hoje, midia, ia);
@@ -427,6 +547,75 @@ async function conversa(p: Perfil, msg: any, textoBruto: string, botao: string |
   if (!texto) return envia(p.telefone, "Não consegui entender essa mensagem. Me conta por texto ou áudio, por favor.");
 
   const it = (botao && !botao.startsWith("achei") ? (botao as L.Intencao) : null) || L.intencao(texto);
+
+  const n0 = L.norm(texto).replace(/[.!]+$/g, "");
+  // dia cheio: dividir ou fazer todas
+  if (c.aguarda === "dividir") {
+    delete c.aguarda;
+    if (/^(todas|tudo|todas hoje|fazer todas)$/.test(n0)) return comeca(p, hoje, true);
+    if (/divid|importantes|\b15\b/.test(n0) || SIM.test(n0)) {
+      const ts = await tarefasDeHoje(p.id, hoje), resto = ts.slice(LIMITE), depois = dia(p, L.somaDias(hoje, 1));
+      if (resto.length) await db.from("obras").update({ prox: depois }).eq("dono", p.id).in("id", resto.map((o) => o.id));
+      await envia(p.telefone, `Feito: ${resto.length} ${resto.length === 1 ? "tarefa ficou" : "tarefas ficaram"} para ${L.dataFalada(depois, hoje)}. Vamos às ${Math.min(ts.length, LIMITE)} de hoje.`);
+      return comeca(p, hoje, true);
+    }
+    await salvaConversa(p);
+  }
+  // convite para arrumar os parados
+  if (c.aguarda === "tri_ok") {
+    delete c.aguarda;
+    if (it === "comecar" || SIM.test(n0)) return comecaTriagem(p, hoje);
+    if (it === "nada" || it === "pausa" || /^(hoje nao|agora nao|depois|amanha|mais tarde)$/.test(n0)) { await salvaConversa(p); return envia(p.telefone, "Tudo bem, fica para amanhã. Se quiser antes, escreva *parados*."); }
+    await salvaConversa(p);
+  }
+
+  // o vendedor contou que ganhou ou perdeu uma venda
+  const res = ["motivo", "retentar", "desiste"].includes(c.aguarda) ? null : L.resultado(texto);
+  if (res) {
+    const alvoId = L.obraCitada(texto, await listaObras(p.id)) || (c.aguarda ? c.obra : null) || (c.atual && !c.pausada ? c.atual : null);
+    const o = alvoId ? await obra(alvoId, p.id) : null;
+    if (o) return res === "ganho" ? ganhou(p, o, texto, hoje) : perdeu(p, o, texto, hoje);
+  }
+  if (["motivo", "retentar", "desiste", "telefone", "tri"].includes(c.aguarda) && c.obra) {
+    const o = await obra(c.obra, p.id), estado = c.aguarda;
+    if (!o) { delete c.aguarda; delete c.obra; await salvaConversa(p); }
+    else if (estado === "motivo") {
+      c.motivo = L.motivoPerda(texto); c.aguarda = "retentar"; await salvaConversa(p);
+      return envia(p.telefone, `Anotei: ${c.motivo}. Quer que eu te lembre de tentar de novo em 6 meses? Responda *sim* ou *não*.`);
+    } else if (estado === "retentar") {
+      const motivo = c.motivo || "sem interesse"; delete c.motivo;
+      if (SIM.test(n0) || /\b(tenta|tentar|6 meses|seis meses|lembra|lembre)\b/.test(n0)) {
+        const data = dia(p, L.achaData(texto, hoje) || L.somaMeses(hoje, 6)), acao = o.tel ? "mensagem" : "visita";
+        await altera(p, o, { prox: data, acao, acao_nota: "tentar de novo (antes: " + motivo + ")", tentativas: 0, motivo }, `Não deu agora (${motivo}). Tenta de novo em ${L.br(data)}`, hoje);
+        await envia(p.telefone, `Combinado. Eu te lembro de *${o.emp}* ${L.dataFalada(data, hoje)}.`);
+      } else await fora(p, o, motivo, hoje);
+      return segue(p, o.id, hoje);
+    } else if (estado === "desiste") {
+      if (/desist|tira|sem interesse|pode tirar/.test(n0)) await fora(p, o, "não respondeu", hoje);
+      else {
+        const data = dia(p, L.achaData(texto, hoje) || L.somaDias(hoje, 30));
+        await altera(p, o, { prox: data, tentativas: 0 }, "Sem resposta. Tenta de novo em " + L.br(data), hoje);
+        await envia(p.telefone, `Tudo bem. Eu te lembro de *${o.emp}* ${L.dataFalada(data, hoje)}.`);
+      }
+      return segue(p, o.id, hoje);
+    } else if (estado === "telefone") {
+      delete c.aguarda; delete c.obra;
+      const tel = L.achaTelefone(texto);
+      if (tel) { await registra(p.id, o.id, "vendedor", "nota", texto); await altera(p, o, { tel }, "Telefone informado: " + tel, hoje); await salvaConversa(p); return envia(p.telefone, `Guardei o telefone de *${o.emp}*.`); }
+      if (it === "nada" || /^(nao tenho|nao sei|ainda nao|depois|sem telefone|nao tem)$/.test(n0)) {
+        await altera(p, o, { acao: "visita", acao_nota: "pegar o telefone de quem decide a compra" }, "Sem telefone: a tarefa virou visita para pegar o contato", hoje);
+        await salvaConversa(p); return envia(p.telefone, `Sem problema. Troquei a tarefa de *${o.emp}* para *passar na obra e pegar o contato*.`);
+      }
+      await salvaConversa(p); // mudou de assunto
+    } else if (estado === "tri") {
+      const t = c.tri || {};
+      if (it === "nada") { await db.from("obras").update({ triagem_em: hoje }).eq("id", o.id).eq("dono", p.id); return segue(p, o.id, hoje); }
+      if (it === "pausa") { p.conversa = { ...(c.ultima ? { ultima: c.ultima } : {}), triDia: hoje }; await salvaConversa(p); return envia(p.telefone, "Parei aqui. Quando quiser continuar, escreva *parados*."); }
+      if (await aplicaProximoPasso(p, o, texto, hoje)) { t.feitas = (t.feitas || 0) + 1; delete c.pedeTel; return segue(p, o.id, hoje); }
+      if (!it) { await anotaEm(p, o, texto, hoje, null, guardado); await salvaConversa(p); return envia(p.telefone, `Anotei em *${o.emp}*. E quando você volta nele? Pode ser _7 dias_, _6 meses_, *sem interesse* ou *pular*.`); }
+      delete c.aguarda; delete c.obra; delete c.tri; // pediu outra coisa: sai da triagem e atende
+    }
+  }
 
   // esperando o nome de um cliente que chegou só com mídia
   if (c.aguarda === "nome" && c.obra) {
@@ -445,19 +634,21 @@ async function conversa(p: Perfil, msg: any, textoBruto: string, botao: string |
   // esperando o próximo passo de um cliente
   if (c.aguarda === "proximo" && c.obra && it !== "apagar" && it !== "recuperar") {
     const o = await obra(c.obra, p.id), seguir = !!c.depoisAvanca;
-    const fecha = async () => { delete c.aguarda; delete c.obra; delete c.depoisAvanca; await salvaConversa(p); if (seguir) return avanca(p, hoje); };
+    const fecha = async () => { delete c.aguarda; delete c.obra; delete c.depoisAvanca; delete c.sug; if (seguir) delete c.pedeTel; await salvaConversa(p); if (seguir) return avanca(p, hoje); };
     if (!o) return fecha();
+    if (c.sug && (it === "comecar" || SIM.test(n0))) { await aplicaSugestao(p, o, hoje); return fecha(); }
     if (it === "nada" || it === "cancelar") { await registra(p.id, o.id, "baba", "acao", "Sem próximo passo, por decisão do vendedor"); await envia(p.telefone, `Tudo bem. *${o.emp}* fica guardado, sem data para voltar.`); return fecha(); }
     if (await aplicaProximoPasso(p, o, texto, hoje)) return fecha();
     if (it === "pausa") { c.pausada = true; delete c.aguarda; delete c.obra; if (seguir) c.i = (c.i || 0) + 1; delete c.atual; delete c.depoisAvanca; await salvaConversa(p); return envia(p.telefone, "Parei aqui. Quando quiser voltar, diga *continuar*."); }
-    if (!it) { if (!guardado) await registra(p.id, o.id, "vendedor", "nota", texto); return envia(p.telefone, "Anotei isso também. Só não entendi *quando* você volta nele. Pode ser _7 dias_, _sexta_, _15/01_, _6 meses_. Ou *nada*."); }
-    delete c.aguarda; delete c.obra; delete c.depoisAvanca; // mudou de assunto: segue para o comando
+    if (!it) { await anotaEm(p, o, texto, hoje, null, guardado); return envia(p.telefone, "Anotei isso também. Só não entendi *quando* você volta nele. Pode ser _7 dias_, _sexta_, _15/01_, _6 meses_. Ou *nada*."); }
+    delete c.aguarda; delete c.obra; delete c.depoisAvanca; delete c.sug; // mudou de assunto: segue para o comando
     if (seguir) { c.i = (c.i || 0) + 1; delete c.atual; }
   }
 
   if (it === "ajuda") return envia(p.telefone, L.AJUDA);
   if (it === "painel") return linkDoPainel(p);
   if (it === "tarefas") return resumoDoDia(p, hoje);
+  if (it === "parados") return comecaTriagem(p, hoje);
   if (it === "apagar") return apaga(p, texto, hoje);
   if (it === "recuperar") return recupera(p, texto, hoje);
   if (it === "hora") {
@@ -480,9 +671,8 @@ async function conversa(p: Perfil, msg: any, textoBruto: string, botao: string |
   if (c.atual && !c.pausada) {
     const o = await obra(c.atual, p.id);
     if (o) {
-      if (!guardado) await registra(p.id, o.id, "vendedor", "nota", texto);
-      await db.from("obras").update({ hist: L.comHist(o, texto.slice(0, 400), hoje) }).eq("id", o.id).eq("dono", p.id);
-      return envia(p.telefone, `Anotei em *${o.emp}*. E essa tarefa, como ficou?`, BT_TAREFA);
+      const r = await anotaEm(p, o, texto, hoje, null, guardado);
+      return envia(p.telefone, (r.tel ? `Guardei o telefone de *${o.emp}*.` : `Anotei em *${o.emp}*.`) + " E essa tarefa, como ficou?", BT_TAREFA);
     }
   }
   return anotacao(p, texto, hoje, null, ia);
@@ -497,27 +687,38 @@ async function recebe(msg: any) {
   const { error } = await db.from("wa_mensagens").insert({ telefone: tel, direcao: "entrada", tipo: msg.type || "?", corpo: texto || null, wa_id: msg.id });
   if (error) return; // mensagem repetida (a Meta reenvia quando não recebe resposta a tempo)
   const chave = L.chaveTel(tel);
-  const { data: p } = await db.from("perfis").select("id,nome,telefone,hora_manha,conversa,ultima_msg_em").eq("telefone_chave", chave).maybeSingle();
+  const { data: p } = await db.from("perfis").select("id,nome,telefone,hora_manha,conversa,ultima_msg_em,dias_trabalho").eq("telefone_chave", chave).maybeSingle();
   if (!p) return cadastro(tel, chave, texto, msg.type === "text");
   await db.from("perfis").update({ ultima_msg_em: new Date().toISOString(), telefone: tel }).eq("id", p.id);
-  return conversa({ ...(p as Perfil), telefone: tel }, msg, texto, botao);
+  return conversa({ ...(p as any), telefone: tel, dias: (p as any).dias_trabalho } as Perfil, msg, texto, botao);
 }
 
 // ---------- resumo da manhã (chamado pelo agendador a cada 15 minutos)
 async function manha(agoraForcada?: string) {
   const hoje = L.hojeSP(), agora = agoraForcada || L.horaSP();
-  const { data } = await db.from("perfis").select("id,nome,telefone,hora_manha,conversa,ultima_msg_em,manha_enviada").not("telefone", "is", null).lte("hora_manha", agora + ":59");
+  const { data } = await db.from("perfis").select("id,nome,telefone,hora_manha,conversa,ultima_msg_em,manha_enviada,dias_trabalho").not("telefone", "is", null).lte("hora_manha", agora + ":59");
   let enviados = 0;
   for (const p of (data as any[]) ?? []) {
     if (p.manha_enviada === hoje) continue;
+    if (!(p.dias_trabalho || [1, 2, 3, 4, 5]).includes(L.diaSemana(hoje))) continue; // dia de folga: a Babá não chama
     const [h, m] = String(p.hora_manha).split(":").map(Number), [ah, am] = agora.split(":").map(Number);
     if (ah * 60 + am - (h * 60 + m) > 180) continue; // passou de 3 horas: não manda resumo "da manhã" à tarde
-    await db.from("perfis").update({ manha_enviada: hoje, conversa: p.conversa?.ultima ? { ultima: p.conversa.ultima } : {} }).eq("id", p.id);
-    const ts = await tarefasDeHoje(p.id, hoje);
-    if (!ts.length) continue;
-    const nome = String(p.nome || "").split(" ")[0] || "vendedor", resumo = L.resumoTarefas(ts, hoje);
+    const base = p.conversa?.ultima ? { ultima: p.conversa.ultima } : {};
+    await db.from("perfis").update({ manha_enviada: hoje, conversa: base }).eq("id", p.id);
+    const ts = await tarefasDeHoje(p.id, hoje), nome = String(p.nome || "").split(" ")[0] || "vendedor";
+    if (!ts.length) { // sem tarefa marcada: convida a arrumar os clientes parados
+      const n = (await parados(p.id)).length;
+      if (!n) continue;
+      await db.from("perfis").update({ conversa: { ...base, aguarda: "tri_ok", triDia: hoje } }).eq("id", p.id);
+      const texto = `Bom dia, ${nome}! Hoje você não tem tarefa marcada.\n\n${PEDE_TRIAGEM(n)}`;
+      const naJanela = p.ultima_msg_em && Date.now() - new Date(p.ultima_msg_em).getTime() < 23.5 * 3600e3;
+      if (naJanela || USA_ZAPI) await envia(p.telefone, texto + "\n\nResponda *ok* ou *hoje não*.");
+      else await enviaModelo(p.telefone, MODELO_MANHA, [nome, `${n} clientes parados para arrumar`], texto);
+      enviados++; continue;
+    }
+    const resumo = L.resumoTarefas(ts, hoje);
     const naJanela = p.ultima_msg_em && Date.now() - new Date(p.ultima_msg_em).getTime() < 23.5 * 3600e3;
-    if (naJanela || USA_ZAPI) await envia(p.telefone, `Bom dia, ${nome}! Hoje você tem ${resumo}.\n\nPodemos começar? Vou te mandar tarefa por tarefa, e você vai me falando *feito*, *cancele essa tarefa* ou *farei outro dia*.`, BT_COMECAR);
+    if (naJanela || USA_ZAPI) await envia(p.telefone, `Bom dia, ${nome}! Hoje você tem ${resumo}.\n\nPodemos começar? Vou te mandar tarefa por tarefa, e você vai me falando *feito*, *outro dia*, *não respondeu* ou *cancelar tarefa*.`, BT_COMECAR);
     else await enviaModelo(p.telefone, MODELO_MANHA, [nome, resumo], `Bom dia, ${nome}! Hoje você tem ${resumo}. Podemos começar? [Podemos começar]`);
     enviados++;
   }
@@ -525,17 +726,44 @@ async function manha(agoraForcada?: string) {
 }
 
 // ---------- última pergunta do dia (mesmo agendador). O vendedor responde e a Babá fica quieta.
+/** O que o vendedor fez hoje, tirado do registro permanente. */
+async function balanco(dono: string, hoje: string): Promise<string> {
+  const { data } = await db.from("eventos").select("texto").eq("dono", dono).gte("criado_em", hoje + "T00:00:00-03:00").in("origem", ["baba", "painel"]).limit(1000);
+  let contatos = 0, novos = 0, propostas = 0, vendas = 0, semResp = 0;
+  for (const e of (data as { texto: string | null }[]) ?? []) {
+    const t = e.texto || "";
+    if (/^Feito: Enviar proposta/.test(t)) { propostas++; contatos++; }
+    else if (/^(Feito:|Contato feito)/.test(t)) contatos++;
+    else if (/^Tentou contato/.test(t)) semResp++;
+    else if (/^Cliente criado/.test(t)) novos++;
+    else if (/^Venda fechada/.test(t)) vendas++;
+  }
+  const pl = (n: number, um: string, mais: string) => n + " " + (n === 1 ? um : mais), partes: string[] = [];
+  if (contatos) partes.push("fez " + pl(contatos, "contato", "contatos"));
+  if (propostas) partes.push("mandou " + pl(propostas, "proposta", "propostas"));
+  if (novos) partes.push("cadastrou " + pl(novos, "cliente novo", "clientes novos"));
+  if (semResp) partes.push("tentou " + pl(semResp, "contato que não respondeu", "contatos que não responderam"));
+  if (vendas) partes.push("fechou " + pl(vendas, "venda", "vendas"));
+  if (!partes.length) return "";
+  return "Hoje você " + (partes.length > 1 ? partes.slice(0, -1).join(", ") + " e " + partes[partes.length - 1] : partes[0]) + ". " + (vendas ? "Parabéns!" : "Dia bem aproveitado.");
+}
 async function noite(agoraForcada?: string) {
   const hoje = L.hojeSP(), agora = agoraForcada || L.horaSP();
-  const { data } = await db.from("perfis").select("id,nome,telefone,hora_manha,hora_noite,conversa,noite_enviada").not("telefone", "is", null).lte("hora_noite", agora + ":59");
+  const { data } = await db.from("perfis").select("id,nome,telefone,hora_manha,hora_noite,conversa,noite_enviada,dias_trabalho").not("telefone", "is", null).lte("hora_noite", agora + ":59");
   let enviados = 0;
   for (const p of (data as any[]) ?? []) {
     if (p.noite_enviada === hoje) continue;
+    const dias = p.dias_trabalho || [1, 2, 3, 4, 5];
+    if (!dias.includes(L.diaSemana(hoje))) continue;
     const [h, m] = String(p.hora_noite).split(":").map(Number), [ah, am] = agora.split(":").map(Number);
     if (ah * 60 + am - (h * 60 + m) > 120) continue;
-    const c = { ...(p.conversa || {}), aguarda: "hora_amanha" }; delete c.obra; delete c.depoisAvanca;
+    const c = { ...(p.conversa || {}), aguarda: "hora_amanha" }; delete c.obra; delete c.depoisAvanca; delete c.sug; delete c.tri;
     await db.from("perfis").update({ noite_enviada: hoje, conversa: c }).eq("id", p.id);
-    await envia(p.telefone, `Por hoje é só, ${String(p.nome || "").split(" ")[0] || "vendedor"}. Amanhã, que horas eu te mando a primeira mensagem? (hoje foi às ${String(p.hora_manha).slice(0, 5).replace(":", "h")})`);
+    const prox = L.ajustaDia(L.somaDias(hoje, 1), dias), n = (await tarefasDeHoje(p.id, prox)).length, quando = L.dataFalada(prox, hoje);
+    const feito = await balanco(p.id, hoje), nome = String(p.nome || "").split(" ")[0] || "vendedor";
+    const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+    const depois = n ? `${cap(quando)} tem ${n} ${n === 1 ? "tarefa" : "tarefas"}.` : `${cap(quando)} ainda não tem tarefa marcada.`;
+    await envia(p.telefone, `Por hoje é só, ${nome}. ${feito ? feito + " " : ""}${depois}\n\nQue horas eu te mando a primeira mensagem? (hoje foi às ${String(p.hora_manha).slice(0, 5).replace(":", "h")})`);
     enviados++;
   }
   return enviados;
