@@ -755,7 +755,7 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
   if (c.aguarda === "lista") {
     delete c.aguarda;
     if (/^(do zero|zero|comecar do zero|vamos do zero|quero comecar do zero|comecar|nao tenho|nao tenho lista|nao tenho nenhuma|sem lista|nenhuma)$/.test(n0) || it === "nada") { c.primeiro = true; await salvaConversa(p); return envia(p.telefone, "Sem problema, a gente monta junto.\n\nMe conta do primeiro cliente: o nome da empresa ou da obra, com quem você fala e o telefone, se tiver. Pode ser por texto ou áudio."); }
-    if (SIM.test(n0) || /\b(tenho|vou mandar|mando|ja mando|tenho sim)\b/.test(n0)) { c.aguarda = "lista"; await salvaConversa(p); return envia(p.telefone, "Ótimo! Pode mandar o arquivo aqui mesmo: Excel, PDF, Word, foto do caderno ou a conversa exportada do WhatsApp."); }
+    if (SIM.test(n0) || /^(tenho|tenho sim|tenho uma lista|tenho lista|vou mandar|ja mando|mando|vou te mandar|ja te mando)$/.test(n0)) { c.aguarda = "lista"; await salvaConversa(p); return envia(p.telefone, "Ótimo! Pode mandar o arquivo aqui mesmo: Excel, PDF, Word, foto do caderno ou a conversa exportada do WhatsApp."); }
     c.primeiro = true; await salvaConversa(p); // já começou a contar de um cliente
   }
   if (c.aguarda === "importar" && c.importar) {
