@@ -42,7 +42,10 @@ async function chamaMeta(corpo: Record<string, unknown>): Promise<{ ok: boolean;
     return { ok: false, erro: (await r.text()).slice(0, 500) };
   } catch (e) { return { ok: false, erro: String(e).slice(0, 300) }; }
 }
+// Números de ensaio (DDD + 90000-000X) não existem: a conversa roda inteira, mas nada é enviado de verdade.
+const DE_ENSAIO = (tel: string) => /^55\d{2}90000000\d$/.test(tel);
 async function chamaZapi(tel: string, texto: string): Promise<{ ok: boolean; erro?: string }> {
+  if (DE_ENSAIO(tel)) return { ok: false, erro: "ensaio: número de teste, nada foi enviado" };
   if (!ZAPI) return { ok: false, erro: "ensaio: Z-API ainda não conectada" };
   try {
     const r = await fetch(ZAPI + "/send-text", { method: "POST", headers: { ...(env("ZAPI_CLIENT_TOKEN") ? { "Client-Token": env("ZAPI_CLIENT_TOKEN") } : {}), "Content-Type": "application/json" }, body: JSON.stringify({ phone: tel, message: texto.slice(0, 4000) }) });
