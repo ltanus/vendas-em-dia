@@ -564,7 +564,7 @@ tipo:
 - "pergunta": perguntou sobre a própria agenda ou sobre como usar a Babá. Responda em "resposta" usando só os dados do contexto.
 - "conversa": cumprimento, agradecimento, desabafo ou assunto fora de vendas. Em "resposta", responda curto, com carinho de mãe, animando ele a vender; se for assunto fora de vendas, diga com gentileza que você cuida só da agenda de vendas dele.
 
-cliente: o nome EXATO de um cliente da lista do contexto, quando ele falou de um deles (mesmo por apelido ou pelo nome do contato). null se for cliente novo ou nenhum.
+cliente: o nome EXATO (só a parte antes dos colchetes) de um cliente da lista do contexto, quando ele falou de um deles, mesmo por apelido, pelo nome do contato ou pelo bairro. Se houver uma tarefa aberta e ele disser "ele", "esse", "o cara", é o cliente da tarefa. null se for cliente novo ou nenhum.
 quando: data AAAA-MM-DD se ele disse quando fazer ou voltar (calcule a partir de hoje). null se não disse.
 acao: mensagem, ligar, proposta, amostra ou visita, se ele disse o que vai fazer. null se não disse.
 resposta: só para pergunta e conversa. No máximo 3 frases, linguagem simples, sem inventar dados.
@@ -573,7 +573,7 @@ Campos que não se aplicam vão como null.`;
 async function interpreta(p: Perfil, texto: string, hoje: string): Promise<any | null> {
   const c = p.conversa || {};
   const [nomes, ts, par, ult] = await Promise.all([
-    listaObras(p.id), tarefasDeHoje(p.id, hoje), parados(p.id),
+    db.from("obras").select("id,emp,cont,bai").eq("dono", p.id).is("apagada_em", null).limit(2000).then((r) => (r.data as { id: string; emp: string; cont: string | null; bai: string | null }[]) ?? []), tarefasDeHoje(p.id, hoje), parados(p.id),
     db.from("wa_mensagens").select("corpo").eq("telefone", p.telefone).eq("direcao", "saida").order("id", { ascending: false }).limit(1),
   ]);
   const atual = c.atual && !c.pausada ? nomes.find((o) => o.id === c.atual)?.emp : null, emFoco = c.obra ? nomes.find((o) => o.id === c.obra)?.emp : null;
@@ -584,7 +584,7 @@ async function interpreta(p: Perfil, texto: string, hoje: string): Promise<any |
     atual ? `Tarefa aberta agora, sobre o cliente: ${atual}.` : "Nenhuma tarefa aberta agora.",
     emFoco ? `A Babá está esperando uma resposta sobre o cliente: ${emFoco} (assunto: ${c.aguarda}).` : c.aguarda ? `A Babá está esperando uma resposta (assunto: ${c.aguarda}).` : "",
     `Última mensagem da Babá: ${String((ult.data as any[])?.[0]?.corpo || "(nenhuma)").slice(0, 500)}`,
-    `Clientes na lista: ${nomes.slice(0, 400).map((o) => o.emp).join(" | ") || "(nenhum)"}`,
+    `Clientes na lista, um por linha, no formato "nome exato [contato; bairro]":\n${nomes.slice(0, 400).map((o) => o.emp + (o.cont || o.bai ? ` [${[o.cont, o.bai].filter(Boolean).join("; ")}]` : "")).join("\n") || "(nenhum)"}`,
   ].filter(Boolean).join("\n");
   return claude(SIS_INTERPRETA, [{ type: "text", text: `CONTEXTO\n${contexto}\n\nMENSAGEM DO VENDEDOR\n${texto.slice(0, 1500)}` }], undefined, 500);
 }
