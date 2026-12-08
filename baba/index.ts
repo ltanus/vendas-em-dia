@@ -20,6 +20,7 @@ type Botao = [string, string];
 const BT_TAREFA: Botao[] = [["feito", "Feito"], ["outrodia", "Farei outro dia"], ["cancelar", "Cancelar tarefa"]];
 const BT_COMECAR: Botao[] = [["comecar", "Podemos começar"]];
 const BT_ACHEI: Botao[] = [["achei_sim", "Sim, pode colocar"], ["achei_nao", "Não é ele"]];
+const seu = (r: string) => (r === "foto" ? "a sua foto" : "o seu " + r);
 const QUANDO = "Quando você volta nele? Pode ser _7 dias_, _sexta_, _6 meses_. Se não for voltar, diga *nada*.";
 
 // ---------- envio
@@ -290,7 +291,7 @@ async function anotacao(p: Perfil, texto: string, hoje: string, midia?: Midia | 
   const det = [nova.cont, nova.tel, nova.bai].filter(Boolean).join(" · ");
   if (semNome) {
     c.aguarda = "nome"; c.obra = criada.id; await salvaConversa(p);
-    return envia(p.telefone, `Guardei ${midia ? "o seu " + midia.rotulo : "a sua anotação"}. Só me diz uma coisa: qual o nome desse cliente ou dessa obra?`);
+    return envia(p.telefone, `Guardei ${midia ? seu(midia.rotulo) : "a sua anotação"}. Só me diz uma coisa: qual o nome desse cliente ou dessa obra?`);
   }
   if (data) { await salvaConversa(p); await envia(p.telefone, `Guardei *${emp}*${det ? " (" + det + ")" : ""}.\nCombinado: ${L.ACOES[acao!].toLowerCase()} ${L.dataFalada(data, hoje)}. Eu te lembro.`); }
   else { c.aguarda = "proximo"; c.obra = criada.id; c.depoisAvanca = false; await salvaConversa(p); await envia(p.telefone, `Guardei *${emp}*${det ? " (" + det + ")" : ""}.\n${QUANDO}`); }
@@ -375,7 +376,7 @@ async function conversa(p: Perfil, msg: any, textoBruto: string, botao: string |
     if (alvo) {
       await registra(p.id, alvo.id, "vendedor", midia.evento, texto || null, midia);
       await db.from("obras").update({ hist: L.comHist(alvo, midia.rotulo + (texto ? ": " + texto.slice(0, 300) : " guardado"), hoje) }).eq("id", alvo.id).eq("dono", p.id);
-      if (!texto) return envia(p.telefone, `Guardei o seu ${midia.rotulo} em *${alvo.emp}*.` + (c.aguarda === "nome" ? " Qual o nome desse cliente ou dessa obra?" : c.aguarda === "proximo" ? " " + QUANDO : ""), c.atual === alvo.id && !c.aguarda ? BT_TAREFA : undefined);
+      if (!texto) return envia(p.telefone, `Guardei ${seu(midia.rotulo)} em *${alvo.emp}*.` + (c.aguarda === "nome" ? " Qual o nome desse cliente ou dessa obra?" : c.aguarda === "proximo" ? " " + QUANDO : ""), c.atual === alvo.id && !c.aguarda ? BT_TAREFA : undefined);
       // com texto (áudio transcrito), segue o fluxo normal abaixo, já com a mídia guardada
       midia = null; guardado = true;
     } else return anotacao(p, texto, hoje, midia, ia);
