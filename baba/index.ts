@@ -1226,10 +1226,18 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
   if (it === "nada") return envia(p.telefone, "Tudo bem. Quando precisar, é só me chamar.");
 
   // texto livre com uma tarefa aberta: fica guardado naquele cliente
-  if (c.atual && !c.pausada) {
+  const guardaExtra = async (oo: L.Obra | null) => {
+    if (!oo || !extraObra) return;
+    const campos: Record<string, unknown> = {}; if (extraObra.entrega) campos.entrega = extraObra.entrega; if (extraObra.unidades) campos.unidades = extraObra.unidades;
+    await altera(p, oo, campos, "Informado pelo vendedor: " + [extraObra.entrega && "entrega em " + L.mesAno(extraObra.entrega), extraObra.unidades && extraObra.unidades + " unidades"].filter(Boolean).join(", "), hoje);
+    Object.assign(oo, campos);
+    if (extraObra.entrega) await envia(p.telefone, await agendaPelaJanela(p, oo, hoje));
+  };
+  if (c.atual && !c.pausada && (!forcado || forcado === c.atual)) {
     const o = await obra(c.atual, p.id);
     if (o) {
       const r = await anotaEm(p, o, texto, hoje, null, guardado);
+      await guardaExtra(o);
       return envia(p.telefone, (r.tel ? `Guardei o telefone de *${o.emp}*.` : `Anotei em *${o.emp}*.`) + " E essa tarefa, como ficou?", BT_TAREFA);
     }
   }
@@ -1237,13 +1245,8 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
   if (!forcado && /\?\s*$/.test(texto) && !L.obraCitada(texto, await listaObras(p.id))) return envia(p.telefone, "Não entendi a pergunta. Me fala de outro jeito? Se quiser ver o que eu sei fazer, escreva *ajuda*.");
   await anotacao(p, texto, hoje, null, ia, forcado);
   // o vendedor contou a data de entrega ou o tamanho da obra: guarda e calcula a janela de compra
-  const idObra = forcado || p.conversa.ultima, oo = extraObra && idObra ? await obra(idObra, p.id) : null;
-  if (oo && extraObra) {
-    const campos: Record<string, unknown> = {}; if (extraObra.entrega) campos.entrega = extraObra.entrega; if (extraObra.unidades) campos.unidades = extraObra.unidades;
-    await altera(p, oo, campos, "Informado pelo vendedor: " + [extraObra.entrega && "entrega em " + L.mesAno(extraObra.entrega), extraObra.unidades && extraObra.unidades + " unidades"].filter(Boolean).join(", "), hoje);
-    Object.assign(oo, campos);
-    if (extraObra.entrega) await envia(p.telefone, await agendaPelaJanela(p, oo, hoje));
-  }
+  const idObra = forcado || p.conversa.ultima;
+  await guardaExtra(extraObra && idObra ? await obra(idObra, p.id) : null);
 }
 
 // ---------- entrada de uma mensagem
