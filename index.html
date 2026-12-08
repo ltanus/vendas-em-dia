@@ -293,6 +293,7 @@ function tarefa(o){
   var q=quando(o),k=acaoDe(o),n=quem(o),det=[],cr=contatoRapido(o);
   if(n)det.push(o.emp);if(o.bai)det.push(o.bai);det.push(haTxt(o).replace("Último contato","último contato"));
   if(o.fase)det.push("obra em "+String(o.fase).toLowerCase());
+  var jt=janela(o);if(jt&&jt.e==="aberta")det.push("janela de compra aberta");
   if(o.tentativas)det.push(o.tentativas+(o.tentativas===1?" tentativa":" tentativas")+" sem resposta");
   return '<div class="tarefa '+q.c+'"><div class="tarefa-topo"><span class="verbo v-'+k+'">'+esc(semTel(o)?"Pegar o contato":verbo(k))+'</span><span class="quando '+q.c+'">'+esc(q.c==="venc"?q.t:"para hoje")+'</span></div>'+
     '<button type="button" class="quem" data-abre="'+esc(o.id)+'">'+esc(n||o.emp||"(sem nome)")+'</button>'+
@@ -432,6 +433,17 @@ function ctsHtml(){
     return '<div class="ct-linha"><input class="ctN" placeholder="Nome" aria-label="Nome do contato '+(i+1)+'" value="'+esc(c.nome)+'"><input class="ctF" placeholder="Função (compras, mestre…)" aria-label="Função do contato '+(i+1)+'" value="'+esc(c.funcao||"")+'"><input class="ctT" inputmode="tel" placeholder="Telefone com DDD" aria-label="Telefone do contato '+(i+1)+'" value="'+esc(c.tel||"")+'"><button type="button" class="bt sutil" data-tirac="'+i+'" aria-label="Tirar contato '+(i+1)+'">Tirar</button></div>'}).join("")+
     '</div><div class="acoes"><button type="button" class="bt" data-maisc>+ Outro contato</button></div></div>';
 }
+var MESES=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+function mesAno(d){return MESES[+d.slice(5,7)-1]+"/"+d.slice(0,4)}
+function janela(o){
+  if(o.fase==="Entregue")return {e:"passou",t:"Obra entregue: a compra do acabamento já passou."};
+  if(o.fase==="Acabamento")return {e:"aberta",t:"Janela de compra aberta: a obra está em acabamento."};
+  if(!o.entrega)return null;
+  var m=(E.usuario&&E.usuario.meses)||6,d=new Date(o.entrega+"T12:00:00");d.setDate(1);d.setMonth(d.getMonth()-m);var compra=iso(d),df=difDias(compra,hoje());
+  if(df>60)return {e:"longe",t:"Compra prevista para perto de "+mesAno(compra)+" (entrega estimada em "+mesAno(o.entrega)+")."};
+  if(df>=-45)return {e:"aberta",t:"Janela de compra aberta: entrega estimada em "+mesAno(o.entrega)+"."};
+  return {e:"passou",t:"Pela entrega estimada ("+mesAno(o.entrega)+"), a compra já deve ter acontecido. Confirme na visita."};
+}
 var FASES=["Fundação","Estrutura","Alvenaria","Acabamento","Entregue"];
 function camposHtml(o,nova){
   return '<div class="grade">'+
@@ -439,6 +451,8 @@ function camposHtml(o,nova){
     ctsHtml()+
     '<label class="campo">Bairro ou cidade<input id="fxBai" value="'+esc(o.bai||"")+'"></label>'+
     '<label class="campo">Fase da obra<select id="fxFase"><option value="">Não sei</option>'+FASES.map(function(f){return '<option'+(o.fase===f?' selected':'')+'>'+f+'</option>'}).join("")+'</select></label>'+
+    '<label class="campo">Previsão de entrega da obra<input id="fxEntrega" type="month" value="'+esc(o.entrega?String(o.entrega).slice(0,7):"")+'"></label>'+
+    '<label class="campo">Unidades (apartamentos)<input id="fxUnid" type="number" min="0" inputmode="numeric" value="'+esc(o.unidades||"")+'"></label>'+
     '<label class="campo">Etapa da venda<select id="fxSt">'+STATUS.map(function(s){return '<option'+(stNorm(o.st)===s[0]?' selected':'')+'>'+esc(s[0])+'</option>'}).join("")+'</select></label>'+
     '<label class="campo">E-mail ou site<input id="fxMail" value="'+esc(o.mail||"")+'"></label>'+
     '<label class="campo larga">Endereço ou referência<input id="fxEnd" value="'+esc(o.ender||"")+'"></label>'+
@@ -454,6 +468,8 @@ function dadosHtml(o){
   li("Bairro",esc(o.bai||""));
   li("Endereço",o.ender?esc(o.ender)+(m?' <a href="'+esc(m)+'" target="_blank" rel="noopener">Abrir no mapa</a>':''):"");
   li("Fase da obra",esc(o.fase||""));
+  li("Entrega prevista",o.entrega?esc(mesAno(o.entrega))+" (estimativa)":"");
+  li("Tamanho",esc([o.unidades&&o.unidades+" unidades",o.potencial&&"cerca de "+Number(o.potencial).toLocaleString("pt-BR")+" m² de piso (estimativa)"].filter(Boolean).join(" · ")));
   li("E-mail ou site",esc(o.mail||""));
   li("Observações",o.obs?'<span style="white-space:pre-wrap">'+esc(o.obs)+'</span>':"");
   if(!ts.length)l.push('<div class="dado"><span>Telefone</span><div class="semtel">Sem telefone anotado.</div></div>');
@@ -464,6 +480,8 @@ function fichaHtml(o){
   var h='<div class="folha-topo"><h2 id="folhaTitulo">'+esc(nova?"Novo cliente":(o.emp||"(sem nome)"))+'</h2><button type="button" class="bt" data-fecha>Fechar</button></div>';
   if(nova)return h+'<div class="bloco"><h3>Dados</h3>'+camposHtml(o,true)+'</div>';
   h+='<div style="margin-top:-8px;color:var(--mut)"><span class="pill '+stClasse(o.st)+'">'+esc(stNorm(o.st))+'</span> <b class="'+(quente(o)&&haDias(o)>=30?'quando hoje':'')+'" style="font-size:15px;margin-left:4px">'+esc(haTxt(o))+'</b>'+(o.ult?' · '+esc(br(o.ult)):'')+'</div>';
+  var jn=janela(o);
+  if(jn)h+='<div class="aviso" style="margin:0;'+(jn.e==="aberta"?'':'background:var(--sup);color:var(--mut);border:1px solid var(--lin)')+'">'+esc(jn.t)+'</div>';
   var cr=contatoRapido(o);
   h+='<div class="bloco"><h3>Próximo passo</h3>'+(o.prox?
     '<div><span class="verbo v-'+acaoDe(o)+'">'+esc(semTel(o)?"Pegar o contato":verbo(acaoDe(o)))+'</span> <b class="quando '+q.c+'" style="font-size:15px;margin-left:6px">'+esc(br(o.prox)+" ("+q.t+")")+'</b></div>'+(o.acao_nota?'<div class="nota" style="border-left:3px solid var(--lin);padding-left:8px">'+esc(o.acao_nota)+'</div>':'')+
@@ -499,8 +517,8 @@ function entra(user){
   var u=String(user.email||"").split("@")[0];
   E.usuario={id:user.id,email:user.email,nome:u.charAt(0).toUpperCase()+u.slice(1),padrao:false};
   document.body.classList.remove("fora");$("#btConta").textContent=E.usuario.nome;
-  sb.from("perfis").select("nome,senha_trocada,telefone,hora_manha,hora_noite,dias_trabalho,vende,regiao,meta_dia").eq("id",user.id).maybeSingle().then(function(r){
-    if(r.data){E.usuario.telefone=r.data.telefone||"";E.usuario.hora=String(r.data.hora_manha||"08:00").slice(0,5);E.usuario.noite=String(r.data.hora_noite||"18:00").slice(0,5);E.usuario.dias=r.data.dias_trabalho||[1,2,3,4,5];E.usuario.vende=r.data.vende||"";E.usuario.regiao=r.data.regiao||"";E.usuario.meta=r.data.meta_dia||"";E.usuario.nome=r.data.nome||E.usuario.nome;E.usuario.padrao=!r.data.senha_trocada;$("#btConta").textContent=E.usuario.nome;if(E.usuario.padrao)avisoSenha()}
+  sb.from("perfis").select("nome,senha_trocada,telefone,hora_manha,hora_noite,dias_trabalho,vende,regiao,meta_dia,meses_compra,partida").eq("id",user.id).maybeSingle().then(function(r){
+    if(r.data){E.usuario.telefone=r.data.telefone||"";E.usuario.hora=String(r.data.hora_manha||"08:00").slice(0,5);E.usuario.noite=String(r.data.hora_noite||"18:00").slice(0,5);E.usuario.dias=r.data.dias_trabalho||[1,2,3,4,5];E.usuario.meses=r.data.meses_compra||6;E.usuario.partida=r.data.partida||null;E.usuario.vende=r.data.vende||"";E.usuario.regiao=r.data.regiao||"";E.usuario.meta=r.data.meta_dia||"";E.usuario.nome=r.data.nome||E.usuario.nome;E.usuario.padrao=!r.data.senha_trocada;$("#btConta").textContent=E.usuario.nome;if(E.usuario.padrao)avisoSenha()}
   });
   carrega();
 }
@@ -554,7 +572,9 @@ function contaHtml(){
     '<label class="campo">Fechamento do dia<input id="ctNoite" type="time" step="900" value="'+esc(u.noite||"18:00")+'"></label></div>'+
     '<div class="grade"><label class="campo">O que você vende<input id="ctVende" value="'+esc(u.vende||"")+'" placeholder="pisos e revestimentos"></label>'+
     '<label class="campo">Cidade ou região<input id="ctRegiao" value="'+esc(u.regiao||"")+'"></label>'+
+    '<label class="campo">Meses antes da entrega em que o cliente compra<input id="ctMeses" type="number" min="1" max="36" inputmode="numeric" value="'+esc(u.meses||6)+'"></label>'+
     '<label class="campo">Meta de contatos por dia<input id="ctMeta" type="number" min="1" max="200" inputmode="numeric" value="'+esc(u.meta||"")+'" placeholder="10"></label></div>'+
+    '<div style="color:var(--mut);font-size:14.5px">Ponto de partida da rota: '+esc(u.partida&&u.partida.rotulo?u.partida.rotulo:"ainda não definido")+'. Para definir ou mudar, peça a rota à Babá ou diga a ela: mudar ponto de partida.</div>'+
     '<div class="campo">Dias de trabalho<div class="checks" style="font-size:15px;color:var(--ink)">'+["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"].map(function(d,i){return '<label><input type="checkbox" class="ctDia" value="'+i+'"'+(dias.indexOf(i)>=0?' checked':'')+'> '+d+'</label>'}).join("")+'</div></div>'+
     '<div class="acoes"><button type="button" class="bt pri" data-salvatel>Salvar</button><span class="salvo" id="ctTelMsg" role="status"></span></div></div>'+
     (porLink?'<div class="bloco"><h3>Acesso</h3><div style="font-size:14.5px">Você entra pelo link da Babá, sem senha. Para abrir o painel em outro aparelho, escreva <b>painel</b> para ela e toque no link.</div></div>':
@@ -574,11 +594,11 @@ function salvaTel(){
   if(!dias.length){erro("Marque pelo menos um dia de trabalho.");return}
   if(nt<=hr){erro("O fechamento precisa ser depois da primeira mensagem.");return}
   var mt=parseInt($("#ctMeta").value,10);mt=mt>0?Math.min(200,mt):null;
-  var dados={hora_manha:hr,hora_noite:nt,dias_trabalho:dias,vende:$("#ctVende").value.trim()||null,regiao:$("#ctRegiao").value.trim()||null,meta_dia:mt,telefone:dg?"55"+dg:null,telefone_chave:dg?"55"+dg.slice(0,2)+dg.slice(-8):null};
+  var dados={hora_manha:hr,hora_noite:nt,dias_trabalho:dias,meses_compra:Math.min(36,Math.max(1,parseInt($("#ctMeses").value,10)||6)),vende:$("#ctVende").value.trim()||null,regiao:$("#ctRegiao").value.trim()||null,meta_dia:mt,telefone:dg?"55"+dg:null,telefone_chave:dg?"55"+dg.slice(0,2)+dg.slice(-8):null};
   m.style.color="";m.textContent="Salvando…";
   sb.from("perfis").update(dados).eq("id",E.usuario.id).select("id").then(function(r){
     if(r.error){erro(r.error.code==="23505"?"Esse número já está em outra conta.":"Não foi possível salvar agora. Tente de novo.");return}
-    E.usuario.telefone=dados.telefone||"";E.usuario.hora=hr;E.usuario.noite=nt;E.usuario.dias=dias;E.usuario.vende=dados.vende;E.usuario.regiao=dados.regiao;E.usuario.meta=mt;m.textContent="Salvo.";
+    E.usuario.telefone=dados.telefone||"";E.usuario.hora=hr;E.usuario.noite=nt;E.usuario.dias=dias;E.usuario.meses=dados.meses_compra;E.usuario.vende=dados.vende;E.usuario.regiao=dados.regiao;E.usuario.meta=mt;m.textContent="Salvo.";
   },function(){erro("Não foi possível salvar agora. Tente de novo.")});
 }
 function trocaSenha(){
@@ -739,7 +759,7 @@ document.addEventListener("click",function(ev){
   if(t.id==="btFiltros"){E.filtros=!E.filtros;desenha();return}
   if("cancelaedicao" in d){E.editando=false;desenhaFicha();return}
   if("maisc" in d||d.tirac!=null){
-    var guarda={};["fxEmp","fxSt","fxBai","fxEnd","fxMail","fxObs","fxFase"].forEach(function(i){var e=$("#"+i);if(e)guarda[i]=e.value});
+    var guarda={};["fxEmp","fxSt","fxBai","fxEnd","fxMail","fxObs","fxFase","fxEntrega","fxUnid"].forEach(function(i){var e=$("#"+i);if(e)guarda[i]=e.value});
     leCts();if("maisc" in d)E.cts.push({nome:"",funcao:"",tel:""});else{E.cts.splice(+d.tirac,1);if(!E.cts.length)E.cts=[{nome:"",funcao:"",tel:""}]}
     desenhaFicha();Object.keys(guarda).forEach(function(i){var e=$("#"+i);if(e)e.value=guarda[i]});
     if("maisc" in d){var ns=document.querySelectorAll(".ctN");if(ns.length)ns[ns.length-1].focus()}
@@ -813,7 +833,7 @@ document.addEventListener("click",function(ev){
   if("salva" in d){
     var v=function(i){return $("#"+i).value.trim()};
     leCts();var sc=sincroniza(E.cts);
-    var dados={emp:v("fxEmp"),st:v("fxSt"),bai:v("fxBai"),cont:sc.cont||"",tel:sc.tel||"",contatos:sc.contatos,ender:v("fxEnd"),mail:v("fxMail"),obs:v("fxObs"),fase:v("fxFase")||null};
+    var dados={emp:v("fxEmp"),st:v("fxSt"),bai:v("fxBai"),cont:sc.cont||"",tel:sc.tel||"",contatos:sc.contatos,ender:v("fxEnd"),mail:v("fxMail"),obs:v("fxObs"),fase:v("fxFase")||null,entrega:v("fxEntrega")?v("fxEntrega")+"-15":null,unidades:parseInt(v("fxUnid"),10)>0?parseInt(v("fxUnid"),10):null};
     if(!dados.emp){$("#fxEmp").focus();$("#fxMsg").textContent="Dê um nome para o cliente.";return}
     if(d.salva){grava(d.salva,dados).then(function(ok){if(ok){E.editando=false;desenhaFicha()}});return}
     if(!sb||!E.usuario||E.ocupado)return;

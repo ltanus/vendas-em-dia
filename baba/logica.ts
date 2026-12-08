@@ -197,7 +197,7 @@ export function intencao(texto: string): Intencao {
 }
 
 // ---------- obras
-export type Obra = { id: string; emp: string; cont?: string | null; tel?: string | null; bai?: string | null; obs?: string | null; st?: string; ult?: string | null; prox?: string | null; acao?: string | null; acao_nota?: string | null; hist?: { d: string; t: string }[]; fase?: string | null; tentativas?: number | null; ender?: string | null; contatos?: Contato[] | null };
+export type Obra = { id: string; emp: string; cont?: string | null; tel?: string | null; bai?: string | null; obs?: string | null; st?: string; ult?: string | null; prox?: string | null; acao?: string | null; acao_nota?: string | null; hist?: { d: string; t: string }[]; fase?: string | null; tentativas?: number | null; ender?: string | null; contatos?: Contato[] | null; lat?: number | null; lng?: number | null; entrega?: string | null; unidades?: number | null; potencial?: number | null };
 export type Contato = { nome: string; funcao?: string | null; tel?: string | null };
 const pri = (x: string) => norm(x).split(" ")[0] || "";
 /** Pessoas do cliente. Usa a lista nova; se ela não existir, monta a partir dos campos antigos de contato e telefone. */
@@ -290,9 +290,9 @@ function haQuanto(o: Obra, hoje: string): string | null {
   return d === 0 ? "hoje" : d === 1 ? "ontem" : `há ${d} dias`;
 }
 
-export function textoTarefa(o: Obra, i: number, total: number, hoje: string): string {
+export function textoTarefa(o: Obra, i: number, total: number, hoje: string, mais?: { parada?: boolean; comoChegar?: string | null; janela?: string | null }): string {
   const k = acaoDe(o), n = quem(o), linhas: string[] = [], semTel = !o.tel && (k === "ligar" || k === "mensagem");
-  linhas.push(`*${i}/${total} · ${semTel ? "PEGAR O CONTATO" : ACOES[k].toUpperCase()}*`);
+  linhas.push(`*${mais?.parada ? "PARADA " : ""}${i}/${total} · ${semTel ? "PEGAR O CONTATO" : ACOES[k].toUpperCase()}*`);
   linhas.push((n ? `*${n}* — ${o.emp}` : `*${o.emp}*`) + (o.bai ? ` · ${o.bai}` : ""));
   if (o.acao_nota) linhas.push("Lembrete: " + o.acao_nota);
   const outros = contatosDe(o).slice(1, 4).filter((c) => c.nome).map((c) => c.nome + (c.funcao ? ` (${c.funcao})` : "") + (c.tel ? " " + c.tel : ""));
@@ -305,6 +305,10 @@ export function textoTarefa(o: Obra, i: number, total: number, hoje: string): st
   if (extra.length) linhas.push(extra.join(" · ").replace(/^./, (c) => c.toUpperCase()) + ".");
   const hist = ultimas(o, 2);
   if (hist.length) linhas.push(hist.join("\n")); else if (o.obs) linhas.push("• " + curta(o.obs));
+  if (mais?.janela) linhas.push(mais.janela);
+  if (o.ender) linhas.push("Endereço: " + o.ender);
+  if (mais?.comoChegar) linhas.push("Como chegar: " + mais.comoChegar);
+  if (mais?.parada) linhas.push("Quando estiver lá, me mande a *localização* para eu gravar o ponto exato, e me conte em que fase está a obra.");
   if (semTel) linhas.push("Não tenho o telefone dele. Passe na obra e pegue o contato de quem decide, ou me mande o número agora.");
   else {
     const pronta = mensagemPronta(o), zap = linkZap(o, pronta);
@@ -452,3 +456,43 @@ export const DICAS = [
   "pode me encaminhar o *contato* do cliente direto da agenda do WhatsApp.",
   "se sobrar um tempo, escreva *parados* e a gente arruma os clientes sem data para voltar.",
 ];
+
+
+// ---------- rota de visitas e janela de compra
+export type Ponto = { lat: number; lng: number };
+export function km(a: Ponto, b: Ponto): number {
+  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+export function kmRota(ini: Ponto, pts: Ponto[], fim?: Ponto | null): number {
+  let d = 0, at = ini;
+  for (const x of pts) { d += km(at, x); at = x; }
+  return fim ? d + km(at, fim) : d;
+}
+/** Melhor ordem de visita: começa pelo vizinho mais próximo e depois desfaz os cruzamentos (2-opt). Distância em linha reta. */
+export function ordenaRota<T extends Ponto>(ini: Ponto, pts: T[], fim?: Ponto | null): T[] {
+  const falta = [...pts], ord: T[] = []; let at: Ponto = ini;
+  while (falta.length) { let m = 0; for (let i = 1; i < falta.length; i++) if (km(at, falta[i]) < km(at, falta[m])) m = i; at = falta[m]; ord.push(falta.splice(m, 1)[0]); }
+  let melhorou = true, voltas = 0;
+  while (melhorou && voltas++ < 50) {
+    melhorou = false;
+    for (let i = 0; i < ord.length - 1; i++) for (let j = i + 1; j < ord.length; j++) {
+      const nova = [...ord.slice(0, i), ...ord.slice(i, j + 1).reverse(), ...ord.slice(j + 1)];
+      if (kmRota(ini, nova, fim) + 1e-9 < kmRota(ini, ord, fim)) { ord.splice(0, ord.length, ...nova); melhorou = true; }
+    }
+  }
+  return ord;
+}
+const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+export const mesAno = (iso: string) => MESES[+iso.slice(5, 7) - 1] + "/" + iso.slice(0, 4);
+/** Quando a obra deve comprar: X meses antes da entrega prevista. A fase vista na visita corrige a conta. */
+export function janela(o: { entrega?: string | null; fase?: string | null }, meses: number | null | undefined, hoje: string): { estado: "longe" | "aberta" | "passou"; compra: string | null; texto: string } | null {
+  if (o.fase === "Entregue") return { estado: "passou", compra: null, texto: "Obra entregue: a compra do acabamento já passou." };
+  if (o.fase === "Acabamento") return { estado: "aberta", compra: null, texto: "*Janela de compra aberta*: a obra está em acabamento." };
+  if (!o.entrega) return null;
+  const compra = somaMeses(o.entrega, -(meses || 6)), d = difDias(compra, hoje);
+  if (d > 60) return { estado: "longe", compra, texto: `Compra prevista para perto de ${mesAno(compra)} (entrega estimada em ${mesAno(o.entrega)}).` };
+  if (d >= -45) return { estado: "aberta", compra, texto: `*Janela de compra aberta*: entrega estimada em ${mesAno(o.entrega)}.` };
+  return { estado: "passou", compra, texto: `Pela entrega estimada (${mesAno(o.entrega)}), a compra já deve ter acontecido. Confirme na visita.` };
+}
