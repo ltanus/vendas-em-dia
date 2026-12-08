@@ -20,7 +20,8 @@ Tudo o mais já está no ar. Enquanto estes passos não forem feitos, a Babá fu
    | `WHATSAPP_PHONE_ID` | o "Identificador do número de telefone" (não é o número) |
    | `WHATSAPP_APP_SECRET` | a "Chave secreta do app", em Configurações do app > Básico |
    | `WHATSAPP_VERIFY_TOKEN` | uma frase qualquer inventada por você |
-   | `ANTHROPIC_API_KEY` | opcional: liga a leitura de foto de placa e melhora a leitura das anotações |
+   | `ANTHROPIC_API_KEY` | liga a leitura de foto de placa, o entendimento das anotações e a busca de dados na internet |
+   | `OPENAI_API_KEY` | liga a transcrição dos áudios |
 
 5. **Apontar o webhook.** Em WhatsApp > Configuração, informe:
    - URL de retorno: `https://ymebehrhzturygisrdvl.supabase.co/functions/v1/baba`
@@ -37,8 +38,14 @@ Tudo o mais já está no ar. Enquanto estes passos não forem feitos, a Babá fu
 
 Antes de mandar a primeira mensagem, ele entra no painel, toca no próprio nome e preenche "Seu WhatsApp". Assim a Babá reconhece o número e usa os clientes que ele já tem, em vez de abrir um cadastro novo.
 
-## O que a Babá ainda não faz
+## Sem as chaves de IA
 
-- Não entende áudio.
-- Não lê foto de placa sem a chave `ANTHROPIC_API_KEY`.
+A Babá continua funcionando, mas de forma mais simples:
+
+- Áudio e foto ficam guardados no cliente, e ela pergunta o nome dele por texto.
+- Anotações em texto são entendidas por regras fixas, que acertam frases diretas.
+- Não há busca de dados na internet.
+
+## O que a Babá não faz
+
 - Não envia mensagem para o cliente final: ela diz ao vendedor o que fazer, e ele envia do próprio número.

@@ -114,7 +114,7 @@ export function parseHora(texto: string): string | null {
   return String(h).padStart(2, "0") + ":" + String(Math.floor(min / 15) * 15).padStart(2, "0");
 }
 
-export type Intencao = "comecar" | "feito" | "outrodia" | "cancelar" | "semresposta" | "pausa" | "continuar" | "tarefas" | "painel" | "ajuda" | "nada" | "hora" | null;
+export type Intencao = "apagar" | "recuperar" | "comecar" | "feito" | "outrodia" | "cancelar" | "semresposta" | "pausa" | "continuar" | "tarefas" | "painel" | "ajuda" | "nada" | "hora" | null;
 export function intencao(texto: string): Intencao {
   const t = norm(texto).replace(/[.!]+$/g, "");
   if (!t) return null;
@@ -122,6 +122,8 @@ export function intencao(texto: string): Intencao {
   if (/\b(nao respondeu|sem resposta|nao atendeu|nao retornou|nao me respondeu|nao visualizou)\b/.test(t)) return "semresposta";
   if (/\b(farei outro dia|faco outro dia|outro dia|adiar|adia|deixa pra depois|deixar para depois)\b/.test(t)) return "outrodia";
   if (/\b(cancele|cancelar|cancela|cancelada)\b/.test(t)) return "cancelar";
+  if (/^(apaga|apagar|apague|exclui|excluir|exclua|remove|remover|remova|deleta|deletar|delete)\b/.test(t)) return /\btarefa\b/.test(t) ? "cancelar" : "apagar";
+  if (/^(recuperar|recupera|recupere|restaurar|restaura|desfazer|desfaz|traz de volta|trazer de volta)\b/.test(t)) return "recuperar";
   if (/^(podemos comecar|pode comecar|vamos comecar|comecar|comeca|comece|ok|okay|sim|bora|vamos|pode|podemos|manda|pode mandar|iniciar|s)$/.test(t)) return "comecar";
   if (/^(pausa|pausar|parar|para|chega|mais tarde|continua depois|continuo depois|depois eu continuo|depois)$/.test(t)) return "pausa";
   if (/^(continuar|continua|seguir|retomar|proxima|proximo|voltei)$/.test(t)) return "continuar";
@@ -225,10 +227,11 @@ export function obraCitada(texto: string, obras: { id: string; emp: string }[]):
 
 export const AJUDA = [
   "*Como falar comigo*",
-  "• Mande qualquer anotação de cliente, do jeito que vier. Ex.: _Construtora Alfa, falar com João 31 99999-0000, ligar em 15 dias_",
+  "• Me conte do cliente do jeito que for mais fácil: texto, áudio, foto da placa ou o contato dele. Eu guardo tudo.",
   "• *tarefas*: o que você tem para hoje",
   "• Em cada tarefa: *feito*, *farei outro dia*, *cancele essa tarefa* ou *não respondeu*",
-  "• *pausa* e *continuar*: para parar e retomar a lista",
-  "• *painel*: link para abrir o sistema no navegador",
-  "• *horário 7h30*: muda a hora do resumo da manhã",
+  "• *pausa* e *continuar*: para parar e voltar à lista",
+  "• *apagar* e o nome do cliente: tira da sua lista (dá para *recuperar* depois)",
+  "• *painel*: link para ver tudo no navegador",
+  "• *horário 7h30*: muda a hora em que eu te chamo de manhã",
 ].join("\n");
