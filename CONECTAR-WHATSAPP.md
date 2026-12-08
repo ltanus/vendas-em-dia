@@ -1,13 +1,42 @@
-# Conectar o número de WhatsApp à Babá
+# Conectar a Babá ao WhatsApp
 
-Tudo o mais já está no ar. Enquanto estes passos não forem feitos, a Babá funciona em modo ensaio: ela processa mensagens simuladas e registra as respostas na tabela `wa_mensagens`, mas não envia nada pelo WhatsApp.
+A Babá funciona por dois caminhos. **Estamos começando pela Z-API.** A API oficial da Meta continua pronta mais abaixo, para quando o produto abrir para mais vendedores.
 
-## O que você precisa ter
+## Caminho 1: Z-API (em uso)
 
-- Um número que **não esteja em uso** no WhatsApp comum (ou que esteja no WhatsApp Business, para usar o modo Coexistence).
-- Uma conta no **Meta Business** (business.facebook.com).
+1. No painel da Z-API, crie uma instância e conecte o número lendo o QR code. Use um chip só da Babá.
+2. Em **Segurança**, gere o *Token de segurança da conta* (Client-Token) e ative.
+3. No Supabase, em **Edge Functions > Secrets**, crie:
 
-## Passo a passo
+   | Nome | Valor |
+   |---|---|
+   | `ZAPI_INSTANCE` | o ID da instância |
+   | `ZAPI_TOKEN` | o token da instância |
+   | `ZAPI_CLIENT_TOKEN` | o token de segurança da conta |
+   | `ZAPI_WEBHOOK_SEGREDO` | uma senha longa inventada por você (só letras e números) |
+   | `ANTHROPIC_API_KEY` | liga a leitura de foto de placa, o entendimento das anotações e a busca de dados na internet |
+   | `OPENAI_API_KEY` | liga a transcrição dos áudios |
+
+4. Na instância da Z-API, em **Webhooks > Ao receber**, coloque (trocando `SEGREDO` pelo valor de `ZAPI_WEBHOOK_SEGREDO`):
+
+   `https://ymebehrhzturygisrdvl.supabase.co/functions/v1/baba?k=SEGREDO`
+
+   Deixe desligada a opção de notificar mensagens enviadas por mim.
+5. Mande "oi" para o número, de outro celular. A Babá responde e começa o cadastro.
+
+Quem já tem conta no painel (o Gabriel) precisa antes preencher **Seu WhatsApp** em Conta, para a Babá reconhecer o número.
+
+### Cuidados para o número não ser bloqueado
+
+- A Babá só fala com quem escreveu para ela primeiro (o cadastro começa pelo vendedor).
+- Ela não usa botões e simula digitação antes de responder.
+- No fim do dia (18h) ela pergunta a que horas chamar amanhã. O vendedor responde e ela não fala mais nada: a última mensagem do dia fica sendo dele.
+- Não use esse número para disparos nem para falar com clientes finais.
+- Se o celular desconectar, a Babá para até alguém ler o QR code de novo.
+
+## Caminho 2: API oficial da Meta (para depois)
+
+Com `ZAPI_INSTANCE` preenchido, a Babá usa a Z-API. Para migrar, apague os segredos `ZAPI_*` e siga os passos abaixo.
 
 1. **Criar o app na Meta.** Em developers.facebook.com, crie um app do tipo Business e adicione o produto WhatsApp.
 2. **Adicionar o número.** Em WhatsApp > Configuração da API, cadastre o número e confirme o código por SMS ou ligação. Defina o nome de exibição como "Babá de Vendedor".
@@ -20,8 +49,6 @@ Tudo o mais já está no ar. Enquanto estes passos não forem feitos, a Babá fu
    | `WHATSAPP_PHONE_ID` | o "Identificador do número de telefone" (não é o número) |
    | `WHATSAPP_APP_SECRET` | a "Chave secreta do app", em Configurações do app > Básico |
    | `WHATSAPP_VERIFY_TOKEN` | uma frase qualquer inventada por você |
-   | `ANTHROPIC_API_KEY` | liga a leitura de foto de placa, o entendimento das anotações e a busca de dados na internet |
-   | `OPENAI_API_KEY` | liga a transcrição dos áudios |
 
 5. **Apontar o webhook.** Em WhatsApp > Configuração, informe:
    - URL de retorno: `https://ymebehrhzturygisrdvl.supabase.co/functions/v1/baba`

@@ -109,7 +109,7 @@ export function chaveTel(tel: string): string {
 export function parseHora(texto: string): string | null {
   const m = norm(texto).match(/\b(\d{1,2})\s*(?:h|hs|horas?|:)?\s*(\d{2})?\b/);
   if (!m) return null;
-  const h = +m[1], min = m[2] ? +m[2] : 0;
+  const h = +m[1], min = m[2] ? +m[2] : (/\be meia\b/.test(norm(texto)) ? 30 : 0);
   if (h > 23 || min > 59) return null;
   return String(h).padStart(2, "0") + ":" + String(Math.floor(min / 15) * 15).padStart(2, "0");
 }

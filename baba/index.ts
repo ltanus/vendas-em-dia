@@ -2,9 +2,11 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import * as L from "./logica.ts";
 
-// Babá de Vendedor: recebe mensagens do WhatsApp (Cloud API da Meta), conversa com o vendedor e registra tudo no banco.
-// Quem pode chamar: a Meta (assinatura X-Hub-Signature-256) ou o próprio banco (cabeçalho x-interno), para o resumo da manhã e simulações.
-// Enquanto WHATSAPP_TOKEN e WHATSAPP_PHONE_ID não existirem, as respostas só ficam registradas em wa_mensagens (modo ensaio).
+// Babá de Vendedor: recebe mensagens do WhatsApp, conversa com o vendedor e registra tudo no banco.
+// Canal: Z-API (ZAPI_INSTANCE, ZAPI_TOKEN, ZAPI_CLIENT_TOKEN) ou, se ela não estiver configurada, a Cloud API da Meta (WHATSAPP_*).
+// Quem pode chamar: a Z-API (segredo no endereço do webhook + id da instância), a Meta (assinatura X-Hub-Signature-256)
+// ou o próprio banco (cabeçalho x-interno), para as rotinas da manhã e da noite e para simulações.
+// Sem nenhum canal configurado, as respostas só ficam registradas em wa_mensagens (modo ensaio).
 // Tudo o que o vendedor manda e tudo o que a Babá faz vira uma linha em "eventos", que nunca é alterada nem apagada.
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -13,6 +15,9 @@ const SITE = env("BABA_SITE") || "https://ltanus.github.io/vendas-em-dia/";
 const VERSAO = env("WHATSAPP_API_VERSION") || "v25.0";
 const MODELO_MANHA = env("WHATSAPP_TEMPLATE_MANHA") || "resumo_do_dia";
 const MODELO_IA = env("BABA_MODELO") || "claude-haiku-5-5";
+
+const ZAPI = env("ZAPI_INSTANCE") && env("ZAPI_TOKEN") && env("ZAPI_CLIENT_TOKEN") ? `https://api.z-api.io/instances/${env("ZAPI_INSTANCE")}/token/${env("ZAPI_TOKEN")}` : "";
+const USA_ZAPI = !!env("ZAPI_INSTANCE") || !env("WHATSAPP_TOKEN"); // decide o formato das mensagens (sem botões), mesmo em ensaio
 
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false, autoRefreshToken: false } });
 
@@ -36,7 +41,23 @@ async function chamaMeta(corpo: Record<string, unknown>): Promise<{ ok: boolean;
     return { ok: false, erro: (await r.text()).slice(0, 500) };
   } catch (e) { return { ok: false, erro: String(e).slice(0, 300) }; }
 }
+async function chamaZapi(tel: string, texto: string): Promise<{ ok: boolean; erro?: string }> {
+  if (!ZAPI) return { ok: false, erro: "ensaio: Z-API ainda não conectada" };
+  try {
+    const r = await fetch(ZAPI + "/send-text", { method: "POST", headers: { "Client-Token": env("ZAPI_CLIENT_TOKEN"), "Content-Type": "application/json" }, body: JSON.stringify({ phone: tel, message: texto.slice(0, 4000), delayTyping: 2 }) });
+    if (r.ok) return { ok: true };
+    return { ok: false, erro: (await r.text()).slice(0, 500) };
+  } catch (e) { return { ok: false, erro: String(e).slice(0, 300) }; }
+}
+// Na Z-API não usamos botões (em conexão não oficial eles falham): a mensagem diz o que responder.
+const DICA: Record<string, string> = { feito: "Responda *feito*, *outro dia* ou *cancelar*.", comecar: "Responda *ok* para começar.", achei_sim: "Responda *sim* ou *não*." };
 async function envia(tel: string, texto: string, botoes?: Botao[]) {
+  if (USA_ZAPI) {
+    const completo = botoes && botoes.length && DICA[botoes[0][0]] ? texto + "\n\n" + DICA[botoes[0][0]] : texto;
+    const r = await chamaZapi(tel, completo);
+    await db.from("wa_mensagens").insert({ telefone: tel, direcao: "saida", tipo: "texto", corpo: completo, enviada: r.ok, erro: r.erro ?? null });
+    return;
+  }
   const corpo = botoes && botoes.length
     ? { to: tel, type: "interactive", interactive: { type: "button", body: { text: texto.slice(0, 1024) }, action: { buttons: botoes.map(([id, title]) => ({ type: "reply", reply: { id, title: title.slice(0, 20) } })) } } }
     : { to: tel, type: "text", text: { body: texto.slice(0, 4000), preview_url: false } };
@@ -75,7 +96,17 @@ async function altera(p: Perfil, o: L.Obra, campos: Record<string, unknown>, fei
 }
 
 // ---------- mídia e IA (cada parte liga sozinha quando a chave correspondente existe)
-async function baixaMidia(mediaId: string): Promise<{ tipo: string; bytes: Uint8Array } | null> {
+async function baixaMidia(mediaId: string, url?: string, mime?: string): Promise<{ tipo: string; bytes: Uint8Array } | null> {
+  if (url) { // Z-API: o arquivo vem como endereço direto
+    try {
+      if (!/^https:\/\//.test(url)) return null;
+      const r = await fetch(url);
+      if (!r.ok || Number(r.headers.get("content-length") || 0) > 25_000_000) return null;
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      if (bytes.length > 25_000_000) return null;
+      return { tipo: String(mime || r.headers.get("content-type") || "application/octet-stream").split(";")[0].trim(), bytes };
+    } catch { return null; }
+  }
   const token = env("WHATSAPP_TOKEN");
   if (!token || !mediaId) return null;
   try {
@@ -341,7 +372,7 @@ async function leMensagem(p: Perfil, msg: any, legenda: string): Promise<{ texto
   }
   const parte = msg[t] || {}, rotulo = t === "audio" ? "áudio" : t === "image" ? "foto" : t === "video" ? "vídeo" : "arquivo";
   const evento = t === "audio" ? "audio" : t === "image" ? "foto" : "arquivo";
-  const baixada = parte.id ? await baixaMidia(parte.id) : null;
+  const baixada = parte.id || parte.url ? await baixaMidia(parte.id, parte.url, parte.mime_type) : null;
   const caminho = baixada ? await guardaMidia(p.id, msg.id, baixada, parte.filename) : null;
   const midia: Midia = { caminho, tipo: baixada?.tipo ?? parte.mime_type ?? null, evento, rotulo };
   if (t === "audio" && baixada) { const falado = await transcreve(baixada); return { texto: falado || "", midia, ia: null }; }
@@ -360,6 +391,18 @@ async function conversa(p: Perfil, msg: any, textoBruto: string, botao: string |
   if (ehMidia) {
     if (["sticker", "reaction", "unsupported", "system"].includes(msg.type)) return;
     ({ texto, midia, ia } = await leMensagem(p, msg, textoBruto));
+  }
+
+  // resposta à pergunta do fim do dia: guarda a hora e não responde, para a última mensagem do dia ser do vendedor
+  if (c.aguarda === "hora_amanha") {
+    delete c.aguarda;
+    const h = ehMidia ? null : L.parseHora(texto);
+    const pedido = ehMidia ? null : L.intencao(texto);
+    if (h || (!ehMidia && texto.length <= 30 && !["tarefas", "painel", "ajuda", "apagar", "recuperar"].includes(pedido || "") && !L.obraCitada(texto, await listaObras(p.id)))) {
+      if (h) await db.from("perfis").update({ hora_manha: h, conversa: c }).eq("id", p.id); else await salvaConversa(p);
+      return;
+    }
+    await salvaConversa(p);
   }
 
   // resposta sobre dados achados na internet
@@ -474,12 +517,51 @@ async function manha(agoraForcada?: string) {
     if (!ts.length) continue;
     const nome = String(p.nome || "").split(" ")[0] || "vendedor", resumo = L.resumoTarefas(ts, hoje);
     const naJanela = p.ultima_msg_em && Date.now() - new Date(p.ultima_msg_em).getTime() < 23.5 * 3600e3;
-    if (naJanela) await envia(p.telefone, `Bom dia, ${nome}! Hoje você tem ${resumo}.\n\nPodemos começar? Vou te mandar tarefa por tarefa, e você vai me falando *feito*, *cancele essa tarefa* ou *farei outro dia*.`, BT_COMECAR);
+    if (naJanela || USA_ZAPI) await envia(p.telefone, `Bom dia, ${nome}! Hoje você tem ${resumo}.\n\nPodemos começar? Vou te mandar tarefa por tarefa, e você vai me falando *feito*, *cancele essa tarefa* ou *farei outro dia*.`, BT_COMECAR);
     else await enviaModelo(p.telefone, MODELO_MANHA, [nome, resumo], `Bom dia, ${nome}! Hoje você tem ${resumo}. Podemos começar? [Podemos começar]`);
     enviados++;
   }
   return enviados;
 }
+
+// ---------- última pergunta do dia (mesmo agendador). O vendedor responde e a Babá fica quieta.
+async function noite(agoraForcada?: string) {
+  const hoje = L.hojeSP(), agora = agoraForcada || L.horaSP();
+  const { data } = await db.from("perfis").select("id,nome,telefone,hora_manha,hora_noite,conversa,noite_enviada").not("telefone", "is", null).lte("hora_noite", agora + ":59");
+  let enviados = 0;
+  for (const p of (data as any[]) ?? []) {
+    if (p.noite_enviada === hoje) continue;
+    const [h, m] = String(p.hora_noite).split(":").map(Number), [ah, am] = agora.split(":").map(Number);
+    if (ah * 60 + am - (h * 60 + m) > 120) continue;
+    const c = { ...(p.conversa || {}), aguarda: "hora_amanha" }; delete c.obra; delete c.depoisAvanca;
+    await db.from("perfis").update({ noite_enviada: hoje, conversa: c }).eq("id", p.id);
+    await envia(p.telefone, `Por hoje é só, ${String(p.nome || "").split(" ")[0] || "vendedor"}. Amanhã, que horas eu te mando a primeira mensagem? (hoje foi às ${String(p.hora_manha).slice(0, 5).replace(":", "h")})`);
+    enviados++;
+  }
+  return enviados;
+}
+
+// ---------- Z-API: transforma o aviso de mensagem recebida no formato interno
+function deZapi(z: any): any | null {
+  if (!z || z.type !== "ReceivedCallback" || z.fromMe || z.isGroup || z.isNewsletter || z.broadcast || z.isStatusReply || z.waitingMessage || !z.messageId) return null;
+  const from = String(z.phone || "").replace(/\D/g, "");
+  if (from.length < 10 || from.length > 15) return null;
+  const b = { from, id: String(z.messageId) };
+  if (z.buttonsResponseMessage) return { ...b, type: "interactive", interactive: { button_reply: { id: String(z.buttonsResponseMessage.buttonId || ""), title: String(z.buttonsResponseMessage.message || "") } } };
+  if (z.listResponseMessage) return { ...b, type: "text", text: { body: String(z.listResponseMessage.title || z.listResponseMessage.message || "") } };
+  if (z.text?.message) return { ...b, type: "text", text: { body: String(z.text.message) } };
+  if (z.audio) return { ...b, type: "audio", audio: { url: z.audio.audioUrl, mime_type: z.audio.mimeType } };
+  if (z.image) return { ...b, type: "image", image: { url: z.image.imageUrl, mime_type: z.image.mimeType, caption: z.image.caption || "" } };
+  if (z.video) return { ...b, type: "video", video: { url: z.video.videoUrl, mime_type: z.video.mimeType, caption: z.video.caption || "" } };
+  if (z.document) return { ...b, type: "document", document: { url: z.document.documentUrl, mime_type: z.document.mimeType, filename: z.document.fileName || z.document.title, caption: z.document.caption || "" } };
+  if (z.contact) {
+    const org = String(z.contact.vCard || "").match(/^ORG[^:]*:([^;\r\n]+)/m);
+    return { ...b, type: "contacts", contacts: [{ name: { formatted_name: z.contact.displayName || "" }, org: org ? { company: org[1].trim() } : undefined, phones: (z.contact.phones || []).map((f: string) => ({ phone: String(f) })) }] };
+  }
+  if (z.location) return { ...b, type: "location", location: { latitude: z.location.latitude, longitude: z.location.longitude, name: z.location.name || "", address: z.location.address || "" } };
+  return { ...b, type: "unsupported" };
+}
+function igual(a: string, b: string): boolean { if (!a || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
 
 // ---------- quem está chamando
 async function assinaturaValida(req: Request, bruto: string): Promise<boolean> {
@@ -509,7 +591,12 @@ Deno.serve(async (req: Request) => {
   if (interno) {
     const { data: ok } = await db.rpc("confere_segredo", { p: interno });
     if (!ok) return new Response("negado", { status: 403 });
-    if (corpo.acao === "manha") return Response.json({ enviados: await manha(corpo.agora) });
+    if (corpo.acao === "manha") return Response.json({ enviados: await manha(corpo.agora), noite: await noite(corpo.agora) });
+    if (corpo.acao === "simular_zapi") { // ensaio com avisos no formato da Z-API
+      let n = 0;
+      for (const z of corpo.passos ?? []) { const m = deZapi({ type: "ReceivedCallback", phone: corpo.de, messageId: "sim-" + crypto.randomUUID(), ...z }); if (m) { await recebe(m); n++; } }
+      return Response.json({ ok: true, passos: n });
+    }
     if (corpo.acao === "simular") { // mensagens de ensaio: uma só (texto/botao/msg) ou várias em ordem (passos)
       const passos: any[] = Array.isArray(corpo.passos) ? corpo.passos : [corpo];
       for (const s of passos) {
@@ -522,6 +609,15 @@ Deno.serve(async (req: Request) => {
       return Response.json({ ok: true, passos: passos.length });
     }
     return new Response("acao", { status: 400 });
+  }
+
+  // Z-API: o endereço do webhook leva um segredo (?k=...) e o aviso precisa ser da nossa instância
+  const k = url.searchParams.get("k");
+  if (k) {
+    if (!igual(env("ZAPI_WEBHOOK_SEGREDO"), k) || !env("ZAPI_INSTANCE") || String(corpo.instanceId || "") !== env("ZAPI_INSTANCE")) return new Response("negado", { status: 403 });
+    const m = deZapi(corpo);
+    if (m) { const t = recebe(m).catch((err) => console.error("erro ao processar mensagem", err)); const r = (globalThis as any).EdgeRuntime; if (r?.waitUntil) r.waitUntil(t); else await t; }
+    return new Response("ok", { status: 200 });
   }
 
   if (!(await assinaturaValida(req, bruto))) return new Response("negado", { status: 403 });
