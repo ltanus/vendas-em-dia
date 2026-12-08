@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vendas em Dia</title>
+<title>Babá de Vendedor</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
 /* Plano: ferramenta de bolso para vendedor de rua. Uma coluna, linhas densas, ação com um toque. Títulos em Archivo (cara de placa de obra), texto em Plex Sans. */
@@ -36,8 +36,8 @@ body:not(.fora) #entrada{display:none}
 </style>
 <section id="entrada" aria-labelledby="enTitulo">
   <div class="porta">
-    <h1 id="enTitulo">Vendas em Dia</h1>
-    <p class="frase">Nenhum cliente esquecido, nenhum retorno perdido.</p>
+    <h1 id="enTitulo">Babá de Vendedor</h1>
+    <p class="frase">Nunca mais termine o dia sentindo que ele foi perdido.</p>
     <form id="formEntrada" novalidate>
       <label class="campo">Usuário<input id="enUser" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
       <label class="campo"><span id="enSenhaRot">Senha</span><input id="enSenha" type="password" autocomplete="current-password"></label>
@@ -54,7 +54,8 @@ body:not(.fora) #entrada{display:none}
 body.largo .app{max-width:1320px}
 .topo{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 16px 0;border-bottom:1px solid var(--lin)}
 .topo-l{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-.topo h1{font-size:22px;font-weight:700;text-transform:uppercase}
+.topo h1{font-size:20px;font-weight:700;text-transform:uppercase;white-space:nowrap}
+@media (max-width:460px){.topo .data{display:none}}
 .topo .data{color:var(--mut);font-size:13px;white-space:nowrap}
 .abas{display:flex;gap:4px;margin-top:10px}
 .abas a{flex:1;text-align:center;padding:10px 6px;text-decoration:none;color:var(--mut);font:600 14px var(--fd);text-transform:uppercase;letter-spacing:.04em;border-bottom:3px solid transparent}
@@ -64,7 +65,7 @@ main{flex:1;padding:14px 16px 96px;display:flex;flex-direction:column;gap:18px}
 </style>
 <div class="app">
   <header class="topo">
-    <div class="topo-l"><h1>Vendas em Dia</h1><span style="display:flex;gap:10px;align-items:center"><span class="data" id="dataHoje"></span><button type="button" class="bt" id="btConta">Conta</button></span></div>
+    <div class="topo-l"><h1>Babá de Vendedor</h1><span style="display:flex;gap:10px;align-items:center"><span class="data" id="dataHoje"></span><button type="button" class="bt" id="btConta">Conta</button></span></div>
     <nav class="abas" aria-label="Telas">
       <a href="#hoje" id="aba-hoje">Hoje</a>
       <a href="#obras" id="aba-obras">Obras</a>
