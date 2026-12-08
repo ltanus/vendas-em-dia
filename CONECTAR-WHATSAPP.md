@@ -29,7 +29,7 @@ Quem já tem conta no painel (o Gabriel) precisa antes preencher **Seu WhatsApp*
 ### Cuidados para o número não ser bloqueado
 
 - A Babá só fala com quem escreveu para ela primeiro (o cadastro começa pelo vendedor).
-- Ela não usa botões e simula digitação antes de responder.
+- Ela não usa botões e responde na hora.
 - No fim do dia (18h) ela manda um fechamento com o que o vendedor fez.
 - Não use esse número para disparos nem para falar com clientes finais.
 - Se o celular desconectar, a Babá para até alguém ler o QR code de novo.
