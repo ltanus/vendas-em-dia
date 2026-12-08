@@ -661,12 +661,18 @@ async function resumeConversa(p: Perfil, o: L.Obra, texto: string, hoje: string)
 }
 /** Endereço ou bairro em coordenadas, pelo OpenStreetMap (gratuito). */
 async function geocodifica(q: string): Promise<L.Ponto | null> {
+  const ua = { "User-Agent": "BabaDeVendas/1.0 (painel de vendas; ltanus.github.io/vendas-em-dia)", "Accept-Language": "pt-BR" };
+  try { // Photon (dados do OpenStreetMap), com preferência pela região de Belo Horizonte quando houver empate
+    const r = await fetch("https://photon.komoot.io/api/?limit=1&lat=-19.92&lon=-43.94&q=" + encodeURIComponent(q), { headers: ua, signal: AbortSignal.timeout(7000) });
+    if (r.ok) { const f = (await r.json())?.features?.[0]; if (f?.geometry?.coordinates && (!f.properties?.countrycode || f.properties.countrycode === "BR")) return { lat: +f.geometry.coordinates[1], lng: +f.geometry.coordinates[0] }; }
+    else console.error("photon", r.status);
+  } catch (e) { console.error("photon", String(e).slice(0, 120)); }
   try {
-    const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=" + encodeURIComponent(q), { headers: { "User-Agent": "BabaDeVendas/1.0 (painel de vendas; ltanus.github.io/vendas-em-dia)", "Accept-Language": "pt-BR" } });
-    if (!r.ok) return null;
+    const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=" + encodeURIComponent(q), { headers: ua, signal: AbortSignal.timeout(7000) });
+    if (!r.ok) { console.error("nominatim", r.status); return null; }
     const j = await r.json();
     return j?.[0] ? { lat: +j[0].lat, lng: +j[0].lon } : null;
-  } catch { return null; }
+  } catch (e) { console.error("nominatim", String(e).slice(0, 120)); return null; }
 }
 const espera = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 /** Ponto da obra no mapa: o gravado, ou procurado pelo endereço e, se não achar, pelo bairro. */
@@ -674,8 +680,8 @@ async function pontoDe(p: Perfil, o: L.Obra & { ender?: string | null }): Promis
   if (o.lat && o.lng) return { lat: o.lat, lng: o.lng };
   const bairro = String(o.bai || "").split(/[;\/]/)[0].replace(/\(.*?\)/g, "").trim(), cidade = p.regiao || "";
   let pt: L.Ponto | null = null;
-  if (o.ender) { pt = await geocodifica([o.ender, bairro, cidade].filter(Boolean).join(", ")); await espera(1100); }
-  if (!pt && bairro) { pt = await geocodifica([bairro, cidade].filter(Boolean).join(", ")); await espera(1100); }
+  if (o.ender) { pt = await geocodifica([o.ender, bairro, cidade].filter(Boolean).join(", ")); await espera(300); }
+  if (!pt && bairro) { pt = await geocodifica([bairro, cidade].filter(Boolean).join(", ")); await espera(300); }
   if (pt && o.ender) await db.from("obras").update({ lat: pt.lat, lng: pt.lng }).eq("id", o.id).eq("dono", p.id); // só grava quando veio do endereço; bairro é aproximado
   return pt;
 }
