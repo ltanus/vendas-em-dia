@@ -1,4 +1,4 @@
-// Lógica pura da Babá de Vendedor: entender texto, datas e montar mensagens. Sem acesso a rede ou banco.
+// Lógica pura da Babá de Vendas: entender texto, datas e montar mensagens. Sem acesso a rede ou banco.
 
 export const ACOES: Record<string, string> = {
   mensagem: "Mandar mensagem", ligar: "Ligar", proposta: "Enviar proposta", amostra: "Levar amostra", visita: "Visitar a obra",

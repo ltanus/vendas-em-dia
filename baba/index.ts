@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import * as L from "./logica.ts";
 
-// Babá de Vendedor: recebe mensagens do WhatsApp, conversa com o vendedor e registra tudo no banco.
+// Babá de Vendas: recebe mensagens do WhatsApp, conversa com o vendedor e registra tudo no banco.
 // Canal: Z-API (ZAPI_INSTANCE, ZAPI_TOKEN, ZAPI_CLIENT_TOKEN) ou, se ela não estiver configurada, a Cloud API da Meta (WHATSAPP_*).
 // Quem pode chamar: a Z-API (segredo no endereço do webhook + id da instância), a Meta (assinatura X-Hub-Signature-256)
 // ou o próprio banco (cabeçalho x-interno), para as rotinas da manhã e da noite e para simulações.
@@ -195,7 +195,7 @@ async function cadastro(tel: string, chave: string, texto: string, ehTexto: bool
   const { data: c } = await db.from("wa_cadastros").select("*").eq("telefone_chave", chave).maybeSingle();
   if (!c) {
     await db.from("wa_cadastros").insert({ telefone_chave: chave, telefone: tel });
-    return envia(tel, "Oi! Eu sou a *Babá de Vendedor*.\n\nEu cuido da sua agenda. Você me conta dos seus clientes do jeito que for mais fácil (texto, áudio, foto) e eu guardo tudo. Todo dia de manhã eu te digo o que fazer, uma coisa de cada vez.\n\nPara começar: como você se chama?");
+    return envia(tel, "Oi! Eu sou a *Babá de Vendas*.\n\nEu cuido da sua agenda. Você me conta dos seus clientes do jeito que for mais fácil (texto, áudio, foto) e eu guardo tudo. Todo dia de manhã eu te digo o que fazer, uma coisa de cada vez.\n\nPara começar: como você se chama?");
   }
   if (!ehTexto) return envia(tel, "Só falta terminar o seu cadastro. Me responde por texto, por favor.");
   if (c.etapa === "nome") {

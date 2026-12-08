@@ -39,7 +39,7 @@ Quem já tem conta no painel (o Gabriel) precisa antes preencher **Seu WhatsApp*
 Com `ZAPI_INSTANCE` preenchido, a Babá usa a Z-API. Para migrar, apague os segredos `ZAPI_*` e siga os passos abaixo.
 
 1. **Criar o app na Meta.** Em developers.facebook.com, crie um app do tipo Business e adicione o produto WhatsApp.
-2. **Adicionar o número.** Em WhatsApp > Configuração da API, cadastre o número e confirme o código por SMS ou ligação. Defina o nome de exibição como "Babá de Vendedor".
+2. **Adicionar o número.** Em WhatsApp > Configuração da API, cadastre o número e confirme o código por SMS ou ligação. Defina o nome de exibição como "Babá de Vendas".
 3. **Gerar um token permanente.** Em Configurações do negócio > Usuários do sistema, crie um usuário do sistema, dê acesso ao app e à conta do WhatsApp e gere um token com as permissões `whatsapp_business_messaging` e `whatsapp_business_management`.
 4. **Guardar os segredos no Supabase.** Em Edge Functions > Secrets do projeto `vendas-em-dia`, crie:
 
