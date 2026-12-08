@@ -586,7 +586,7 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
       const motivo = c.motivo || "sem interesse"; delete c.motivo;
       if (SIM.test(n0) || /\b(tenta|tentar|6 meses|seis meses|lembra|lembre)\b/.test(n0)) {
         const data = dia(p, L.achaData(texto, hoje) || L.somaMeses(hoje, 6)), acao = o.tel ? "mensagem" : "visita";
-        await altera(p, o, { prox: data, acao, acao_nota: "tentar de novo (antes: " + motivo + ")", tentativas: 0, motivo }, `Não deu agora (${motivo}). Tenta de novo em ${L.br(data)}`, hoje);
+        await altera(p, o, { prox: data, acao, acao_nota: "tentar de novo (antes: " + motivo + ")", tentativas: 0, motivo, st: o.st === "Cliente" ? "Cliente" : "Prospecção" }, `Não deu agora (${motivo}). Tenta de novo em ${L.br(data)}`, hoje);
         await envia(p.telefone, `Combinado. Eu te lembro de *${o.emp}* ${L.dataFalada(data, hoje)}.`);
       } else await fora(p, o, motivo, hoje);
       return segue(p, o.id, hoje);
@@ -732,7 +732,7 @@ async function balanco(dono: string, hoje: string): Promise<string> {
   let contatos = 0, novos = 0, propostas = 0, vendas = 0, semResp = 0;
   for (const e of (data as { texto: string | null }[]) ?? []) {
     const t = e.texto || "";
-    if (/^Feito: Enviar proposta/.test(t)) { propostas++; contatos++; }
+    if (/^Feito: Enviar proposta/.test(t)) propostas++;
     else if (/^(Feito:|Contato feito)/.test(t)) contatos++;
     else if (/^Tentou contato/.test(t)) semResp++;
     else if (/^Cliente criado/.test(t)) novos++;
