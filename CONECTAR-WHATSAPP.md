@@ -12,7 +12,7 @@ A Babá funciona por dois caminhos. **Estamos começando pela Z-API.** A API ofi
    |---|---|
    | `ZAPI_INSTANCE` | o ID da instância |
    | `ZAPI_TOKEN` | o token da instância |
-   | `ZAPI_CLIENT_TOKEN` | o token de segurança da conta |
+   | `ZAPI_CLIENT_TOKEN` | o token de segurança da conta (menu Segurança da Z-API); só é dispensável se a conta não exigir |
    | `ZAPI_WEBHOOK_SEGREDO` | uma senha longa inventada por você (só letras e números) |
    | `ANTHROPIC_API_KEY` | liga a leitura de foto de placa, o entendimento das anotações e a busca de dados na internet |
    | `OPENAI_API_KEY` | liga a transcrição dos áudios |
@@ -30,7 +30,7 @@ Quem já tem conta no painel (o Gabriel) precisa antes preencher **Seu WhatsApp*
 
 - A Babá só fala com quem escreveu para ela primeiro (o cadastro começa pelo vendedor).
 - Ela não usa botões e simula digitação antes de responder.
-- No fim do dia (18h) ela pergunta a que horas chamar amanhã. O vendedor responde e ela não fala mais nada: a última mensagem do dia fica sendo dele.
+- No fim do dia (18h) ela manda um fechamento com o que o vendedor fez.
 - Não use esse número para disparos nem para falar com clientes finais.
 - Se o celular desconectar, a Babá para até alguém ler o QR code de novo.
 

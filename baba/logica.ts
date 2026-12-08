@@ -334,6 +334,7 @@ export function obraCitada(texto: string, obras: { id: string; emp: string }[]):
 
 export const AJUDA = [
   "*Como falar comigo*",
+  "Sou a sua secretária 24 horas. Fale do seu jeito, como falaria com uma pessoa, a qualquer hora.",
   "• Me conte do cliente do jeito que for mais fácil: texto, áudio, foto da placa ou o contato dele. Eu guardo tudo.",
   "• *tarefas*: o que você tem para hoje",
   "• *parados*: vamos arrumar os clientes que estão sem data para voltar",
@@ -344,3 +345,67 @@ export const AJUDA = [
   "• *painel*: link para ver tudo no navegador",
   "• *horário 7h30*: muda a hora em que eu te chamo de manhã",
 ].join("\n");
+
+
+// ---------- motivação: frases curtas que mudam a cada vez
+const ANIMA: Record<string, string[]> = {
+  feito: ["Muito bem!", "Boa! Mais um.", "É isso aí!", "Mandou bem!", "Ótimo, um a menos."],
+  manha: ["Cada contato de hoje deixa uma venda mais perto.", "Quem aparece, vende. Vamos lá!", "Um contato de cada vez e o dia rende.", "Hoje tem venda para buscar."],
+  fim: ["Quem faz contato todo dia, vende todo mês.", "Amanhã tem mais venda para buscar.", "É a constância que fecha venda.", "Cada dia assim deixa a carteira mais forte."],
+};
+export function anima(tipo: string, n: number): string { const l = ANIMA[tipo] || [""]; return l[Math.abs(n) % l.length]; }
+/** "Faltam 3 para a sua meta de 10." ou "Meta de 10 batida!" */
+export function metaFalada(feitos: number, meta?: number | null): string {
+  if (!meta || meta < 1) return "";
+  if (feitos >= meta) return `Meta de ${meta} ${meta === 1 ? "contato batida" : "contatos batida"}!`;
+  const f = meta - feitos;
+  return `${f === 1 ? "Falta 1" : "Faltam " + f} para a sua meta de ${meta}.`;
+}
+
+
+// ---------- lista de clientes enviada em arquivo
+export type Cand = { emp: string; cont?: string | null; tel?: string | null; bai?: string | null; obs?: string | null };
+export const chaveNome = (x: string) => limpo(x).replace(GENERICAS, " ").replace(/\s+/g, " ").trim() || limpo(x);
+function celulas(linha: string, sep: string): string[] {
+  const out: string[] = []; let atual = "", aspas = false;
+  for (let i = 0; i < linha.length; i++) {
+    const ch = linha[i];
+    if (ch === '"') { if (aspas && linha[i + 1] === '"') { atual += '"'; i++; } else aspas = !aspas; }
+    else if (ch === sep && !aspas) { out.push(atual.trim()); atual = ""; }
+    else atual += ch;
+  }
+  out.push(atual.trim()); return out;
+}
+/** Lê uma planilha em texto (CSV, ou Excel já convertido) que tenha uma linha de títulos com "nome", "empresa" ou "cliente". */
+export function listaDeTabela(texto: string): Cand[] {
+  const linhas = texto.split(/\r?\n/).filter((l) => l.trim());
+  if (linhas.length < 3) return [];
+  for (let h = 0; h < Math.min(5, linhas.length - 1); h++) {
+    const sep = [";", "\t", ","].map((x) => [x, linhas[h].split(x).length] as [string, number]).sort((a, b) => b[1] - a[1])[0];
+    if (sep[1] < 2) continue;
+    const tit = celulas(linhas[h], sep[0]).map(norm), acha = (re: RegExp, fora?: RegExp) => tit.findIndex((t) => re.test(t) && !(fora && fora.test(t)));
+    const iNome = acha(/\b(nome|empresa|cliente|clientes|razao|construtora|obra|fantasia)\b/, /\b(contato|responsavel|comprador)\b/);
+    if (iNome < 0) continue;
+    const iTel = acha(/tel|fone|celular|whats|zap/), iCont = acha(/\b(contato|responsavel|comprador|falar com)\b/, /tel|fone|celular/), iBai = acha(/\b(bairro|cidade|municipio|regiao|local)\b/), iObs = acha(/obs|anota|nota|coment|detalhe/);
+    const out: Cand[] = [];
+    for (const l of linhas.slice(h + 1)) {
+      const c = celulas(l, sep[0]), emp = (c[iNome] || "").slice(0, 120);
+      if (emp.length < 2) continue;
+      out.push({ emp, tel: iTel >= 0 ? c[iTel] || null : null, cont: iCont >= 0 ? c[iCont] || null : null, bai: iBai >= 0 ? c[iBai] || null : null, obs: iObs >= 0 ? (c[iObs] || "").slice(0, 500) || null : null });
+    }
+    return out;
+  }
+  return [];
+}
+
+// ---------- uma dica por manhã, em ordem, para o vendedor ir descobrindo a Babá aos poucos
+export const DICAS = [
+  "pode me mandar *áudio* contando do cliente. Eu guardo junto com ele.",
+  "viu uma obra na rua? Manda a *foto da placa* que eu cadastro para você.",
+  "quando *fechar* uma venda, me conta. Eu marco como cliente e já te lembro do pós-venda.",
+  "se o cliente *não tem interesse*, me fala. Eu tiro da lista para você não perder tempo com ele.",
+  "escreva *painel* e eu te mando o link para ver todos os clientes no navegador.",
+  "pode me encaminhar o *contato* do cliente direto da agenda do WhatsApp.",
+  "se sobrar um tempo, escreva *parados* e a gente arruma os clientes sem data para voltar.",
+  "para mudar a hora em que eu te chamo, escreva *horário 7h30*.",
+];

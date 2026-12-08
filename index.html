@@ -460,8 +460,8 @@ function entra(user){
   var u=String(user.email||"").split("@")[0];
   E.usuario={id:user.id,email:user.email,nome:u.charAt(0).toUpperCase()+u.slice(1),padrao:false};
   document.body.classList.remove("fora");$("#btConta").textContent=E.usuario.nome;
-  sb.from("perfis").select("nome,senha_trocada,telefone,hora_manha,hora_noite,dias_trabalho").eq("id",user.id).maybeSingle().then(function(r){
-    if(r.data){E.usuario.telefone=r.data.telefone||"";E.usuario.hora=String(r.data.hora_manha||"08:00").slice(0,5);E.usuario.noite=String(r.data.hora_noite||"18:00").slice(0,5);E.usuario.dias=r.data.dias_trabalho||[1,2,3,4,5];E.usuario.nome=r.data.nome||E.usuario.nome;E.usuario.padrao=!r.data.senha_trocada;$("#btConta").textContent=E.usuario.nome;if(E.usuario.padrao)avisoSenha()}
+  sb.from("perfis").select("nome,senha_trocada,telefone,hora_manha,hora_noite,dias_trabalho,vende,regiao,meta_dia").eq("id",user.id).maybeSingle().then(function(r){
+    if(r.data){E.usuario.telefone=r.data.telefone||"";E.usuario.hora=String(r.data.hora_manha||"08:00").slice(0,5);E.usuario.noite=String(r.data.hora_noite||"18:00").slice(0,5);E.usuario.dias=r.data.dias_trabalho||[1,2,3,4,5];E.usuario.vende=r.data.vende||"";E.usuario.regiao=r.data.regiao||"";E.usuario.meta=r.data.meta_dia||"";E.usuario.nome=r.data.nome||E.usuario.nome;E.usuario.padrao=!r.data.senha_trocada;$("#btConta").textContent=E.usuario.nome;if(E.usuario.padrao)avisoSenha()}
   });
   carrega();
 }
@@ -509,10 +509,13 @@ function contaHtml(){
   var u=E.usuario||{},n=u.nome||"",dias=u.dias||[1,2,3,4,5],porLink=/^wa\d+@/.test(u.email||"");
   return '<div class="folha-topo"><h2 id="folhaTitulo">Conta de '+esc(n)+'</h2><button type="button" class="bt" data-fecha>Fechar</button></div>'+
     '<div class="bloco"><h3>Falar com a Babá</h3><div style="color:var(--mut);font-size:14.5px">Conte dos seus clientes por texto, áudio ou foto. Salve o número dela nos seus contatos: (31) 99570-4429.</div><div class="acoes"><a class="bt pri" href="'+ZAP_BABA+'" target="_blank" rel="noopener">Abrir conversa no WhatsApp</a></div></div>'+
-    '<div class="bloco"><h3>Seu número e horários</h3><div style="color:var(--mut);font-size:14.5px">A Babá reconhece você por este número e só chama nos dias marcados.</div>'+
+    '<div class="bloco"><h3>Seu número e horários</h3><div style="color:var(--mut);font-size:14.5px">A Babá reconhece você por este número, só chama nos dias marcados e usa a sua meta para te animar.</div>'+
     '<div class="grade"><label class="campo larga">Seu WhatsApp, com DDD<input id="ctTel" inputmode="tel" autocomplete="tel" value="'+esc(u.telefone?u.telefone.replace(/^55/,""):"")+'" placeholder="31 99999-0000"></label>'+
     '<label class="campo">Primeira mensagem do dia<input id="ctHora" type="time" step="900" value="'+esc(u.hora||"08:00")+'"></label>'+
-    '<label class="campo">Última pergunta do dia<input id="ctNoite" type="time" step="900" value="'+esc(u.noite||"18:00")+'"></label></div>'+
+    '<label class="campo">Fechamento do dia<input id="ctNoite" type="time" step="900" value="'+esc(u.noite||"18:00")+'"></label></div>'+
+    '<div class="grade"><label class="campo">O que você vende<input id="ctVende" value="'+esc(u.vende||"")+'" placeholder="pisos e revestimentos"></label>'+
+    '<label class="campo">Cidade ou região<input id="ctRegiao" value="'+esc(u.regiao||"")+'"></label>'+
+    '<label class="campo">Meta de contatos por dia<input id="ctMeta" type="number" min="1" max="200" inputmode="numeric" value="'+esc(u.meta||"")+'" placeholder="10"></label></div>'+
     '<div class="campo">Dias de trabalho<div class="checks" style="font-size:15px;color:var(--ink)">'+["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"].map(function(d,i){return '<label><input type="checkbox" class="ctDia" value="'+i+'"'+(dias.indexOf(i)>=0?' checked':'')+'> '+d+'</label>'}).join("")+'</div></div>'+
     '<div class="acoes"><button type="button" class="bt pri" data-salvatel>Salvar</button><span class="salvo" id="ctTelMsg" role="status"></span></div></div>'+
     (porLink?'<div class="bloco"><h3>Acesso</h3><div style="font-size:14.5px">Você entra pelo link da Babá, sem senha. Para abrir o painel em outro aparelho, escreva <b>painel</b> para ela e toque no link.</div></div>':
@@ -530,12 +533,13 @@ function salvaTel(){
   if(dg.indexOf("55")===0&&dg.length>=12)dg=dg.slice(2);
   if(dg&&dg.length!==10&&dg.length!==11){erro("Digite o número com DDD, como 31 99999-0000.");return}
   if(!dias.length){erro("Marque pelo menos um dia de trabalho.");return}
-  if(nt<=hr){erro("A última pergunta precisa ser depois da primeira mensagem.");return}
-  var dados={hora_manha:hr,hora_noite:nt,dias_trabalho:dias,telefone:dg?"55"+dg:null,telefone_chave:dg?"55"+dg.slice(0,2)+dg.slice(-8):null};
+  if(nt<=hr){erro("O fechamento precisa ser depois da primeira mensagem.");return}
+  var mt=parseInt($("#ctMeta").value,10);mt=mt>0?Math.min(200,mt):null;
+  var dados={hora_manha:hr,hora_noite:nt,dias_trabalho:dias,vende:$("#ctVende").value.trim()||null,regiao:$("#ctRegiao").value.trim()||null,meta_dia:mt,telefone:dg?"55"+dg:null,telefone_chave:dg?"55"+dg.slice(0,2)+dg.slice(-8):null};
   m.style.color="";m.textContent="Salvando…";
   sb.from("perfis").update(dados).eq("id",E.usuario.id).select("id").then(function(r){
     if(r.error){erro(r.error.code==="23505"?"Esse número já está em outra conta.":"Não foi possível salvar agora. Tente de novo.");return}
-    E.usuario.telefone=dados.telefone||"";E.usuario.hora=hr;E.usuario.noite=nt;E.usuario.dias=dias;m.textContent="Salvo.";
+    E.usuario.telefone=dados.telefone||"";E.usuario.hora=hr;E.usuario.noite=nt;E.usuario.dias=dias;E.usuario.vende=dados.vende;E.usuario.regiao=dados.regiao;E.usuario.meta=mt;m.textContent="Salvo.";
   },function(){erro("Não foi possível salvar agora. Tente de novo.")});
 }
 function trocaSenha(){
