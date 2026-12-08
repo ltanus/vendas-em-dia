@@ -197,7 +197,38 @@ export function intencao(texto: string): Intencao {
 }
 
 // ---------- obras
-export type Obra = { id: string; emp: string; cont?: string | null; tel?: string | null; bai?: string | null; obs?: string | null; st?: string; ult?: string | null; prox?: string | null; acao?: string | null; acao_nota?: string | null; hist?: { d: string; t: string }[]; fase?: string | null; tentativas?: number | null; ender?: string | null };
+export type Obra = { id: string; emp: string; cont?: string | null; tel?: string | null; bai?: string | null; obs?: string | null; st?: string; ult?: string | null; prox?: string | null; acao?: string | null; acao_nota?: string | null; hist?: { d: string; t: string }[]; fase?: string | null; tentativas?: number | null; ender?: string | null; contatos?: Contato[] | null };
+export type Contato = { nome: string; funcao?: string | null; tel?: string | null };
+const pri = (x: string) => norm(x).split(" ")[0] || "";
+/** Pessoas do cliente. Usa a lista nova; se ela não existir, monta a partir dos campos antigos de contato e telefone. */
+export function contatosDe(o: { contatos?: Contato[] | null; cont?: string | null; tel?: string | null }): Contato[] {
+  if (Array.isArray(o.contatos) && o.contatos.length) return o.contatos.map((c) => ({ nome: c.nome || "", funcao: c.funcao || null, tel: c.tel || null }));
+  const cs: Contato[] = String(o.cont || "").split(/[;\/]/).map((x) => x.trim()).filter(Boolean).map((x) => { const f = x.match(/\(([^)]*)\)/); return { nome: x.replace(/\(.*?\)/g, "").trim(), funcao: f ? f[1].trim() : null, tel: null }; });
+  String(o.tel || "").split(/[;\/]/).map((x) => x.trim()).filter(Boolean).forEach((x, i) => {
+    const r = x.match(/\(([^)]*)\)/), tel = x.replace(/\(.*?\)/g, "").trim();
+    const alvo = (r && cs.find((c) => !c.tel && pri(c.nome) === pri(r[1]))) || (!r && cs[i] && !cs[i].tel ? cs[i] : null) || (!r ? cs.find((c) => !c.tel) : null);
+    if (alvo) alvo.tel = tel; else cs.push({ nome: r ? r[1].trim() : "", funcao: null, tel });
+  });
+  return cs;
+}
+/** Campos antigos (cont, tel) a partir da lista de pessoas, para o resto do sistema continuar lendo como antes. */
+export function sincroniza(cs: Contato[]): { contatos: Contato[]; cont: string | null; tel: string | null } {
+  const l = cs.filter((c) => c.nome || c.tel).slice(0, 12);
+  return {
+    contatos: l,
+    cont: l.filter((c) => c.nome).map((c) => c.nome + (c.funcao ? ` (${c.funcao})` : "")).join("; ") || null,
+    tel: l.filter((c) => c.tel).map((c) => c.tel + (c.nome ? ` (${c.nome.split(" ")[0]})` : "")).join("; ") || null,
+  };
+}
+/** Acrescenta uma pessoa ou completa uma que já existe (mesmo primeiro nome). Telefone sem nome vai para quem ainda não tem. */
+export function juntaContato(cs: Contato[], novo: Contato): Contato[] {
+  const l = cs.map((c) => ({ ...c })), nome = (novo.nome || "").trim();
+  const igual = nome ? l.find((c) => c.nome && (norm(c.nome) === norm(nome) || (pri(c.nome) === pri(nome) && (norm(c.nome).split(" ").length === 1 || norm(nome).split(" ").length === 1)))) : null;
+  if (igual) { if (novo.tel) igual.tel = novo.tel; if (novo.funcao) igual.funcao = novo.funcao; if (nome.length > igual.nome.length) igual.nome = nome; return l; }
+  if (!nome && novo.tel) { const semTel = l.find((c) => !c.tel); if (semTel) { semTel.tel = novo.tel; return l; } }
+  l.push({ nome, funcao: novo.funcao || null, tel: novo.tel || null }); return l;
+}
+
 
 export function quem(o: Obra): string { return String(o.cont || "").split(/[;\/]/)[0].replace(/\(.*?\)/g, "").trim(); }
 export function acaoDe(o: Obra): string { return o.acao && ACOES[o.acao] ? o.acao : "mensagem"; }
@@ -264,6 +295,8 @@ export function textoTarefa(o: Obra, i: number, total: number, hoje: string): st
   linhas.push(`*${i}/${total} · ${semTel ? "PEGAR O CONTATO" : ACOES[k].toUpperCase()}*`);
   linhas.push((n ? `*${n}* — ${o.emp}` : `*${o.emp}*`) + (o.bai ? ` · ${o.bai}` : ""));
   if (o.acao_nota) linhas.push("Lembrete: " + o.acao_nota);
+  const outros = contatosDe(o).slice(1, 4).filter((c) => c.nome).map((c) => c.nome + (c.funcao ? ` (${c.funcao})` : "") + (c.tel ? " " + c.tel : ""));
+  if (outros.length) linhas.push("Também na empresa: " + outros.join("; "));
   const ha = haQuanto(o, hoje), extra: string[] = [];
   if (o.prox && o.prox < hoje) { const d = difDias(hoje, o.prox); extra.push(`atrasada ${d} ${d === 1 ? "dia" : "dias"}`); }
   if (ha) extra.push("último contato " + ha);
