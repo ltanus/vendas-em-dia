@@ -927,9 +927,10 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
         if (!o) return envia(p.telefone, "De qual cliente é esse contato? Me diga o nome da empresa.");
         const novo = { nome: String(r.nome || "").slice(0, 80), funcao: r.funcao ? String(r.funcao).slice(0, 60) : null, tel: r.telefone ? String(r.telefone).slice(0, 40) : null };
         await registra(p.id, o.id, "vendedor", "nota", texto);
-        await altera(p, o, L.sincroniza(L.juntaContato(L.contatosDe(o), novo)), "Contato acrescentado: " + [novo.nome, novo.funcao && `(${novo.funcao})`, novo.tel].filter(Boolean).join(" "), hoje);
+        const lista2 = L.juntaContato(L.contatosDe(o), novo), total = lista2.length;
+        await altera(p, o, L.sincroniza(lista2), "Contato acrescentado: " + [novo.nome, novo.funcao && `(${novo.funcao})`, novo.tel].filter(Boolean).join(" "), hoje);
         c.ultima = o.id; await salvaConversa(p);
-        return envia(p.telefone, `Anotei em *${o.emp}*: ${[novo.nome, novo.funcao && `(${novo.funcao})`, novo.tel].filter(Boolean).join(" ")}. Agora ele tem ${L.contatosDe(o).length} ${L.contatosDe(o).length === 1 ? "contato" : "contatos"}.`);
+        return envia(p.telefone, `Anotei em *${o.emp}*: ${[novo.nome, novo.funcao && `(${novo.funcao})`, novo.tel].filter(Boolean).join(" ")}. Agora ele tem ${total} ${total === 1 ? "contato" : "contatos"}.`);
       } else if (r.tipo === "lembrete" && typeof r.hora === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(r.hora)) {
         const quandoTs = new Date(r.hora + ":00-03:00");
         if (isNaN(quandoTs.getTime()) || quandoTs.getTime() < Date.now() + 30_000) return envia(p.telefone, "Esse horário já passou. Me diga de novo a hora do lembrete, por exemplo: _me lembra às 15h de ligar pro Marcos_.");
