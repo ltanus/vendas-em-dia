@@ -875,7 +875,7 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
 
   let n0 = L.norm(texto).replace(/[.!]+$/g, "");
   // o que as regras não entendem, a IA interpreta (só existe com a chave ANTHROPIC_API_KEY)
-  const curtaData = texto.length <= 24 && !!L.achaData(texto, hoje);
+  const curtaData = texto.length <= 24 && !texto.includes("?") && ["proximo", "tri", "retentar", "desiste"].includes(c.aguarda) && !!L.achaData(texto, hoje); // resposta curta a "quando você volta?"
   if (!it && !botao && !SIM.test(n0) && !curtaData && texto.length >= 3 && !["nome", "motivo"].includes(c.aguarda) && (texto.length > 600 || !L.resultado(texto)) && env("ANTHROPIC_API_KEY")) {
     const r = await interpreta(p, texto, hoje);
     if (r) {
@@ -1060,6 +1060,8 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
       return envia(p.telefone, (r.tel ? `Guardei o telefone de *${o.emp}*.` : `Anotei em *${o.emp}*.`) + " E essa tarefa, como ficou?", BT_TAREFA);
     }
   }
+  // pergunta que ninguém entendeu não vira cliente
+  if (!forcado && /\?\s*$/.test(texto) && !L.obraCitada(texto, await listaObras(p.id))) return envia(p.telefone, "Não entendi a pergunta. Me fala de outro jeito? Se quiser ver o que eu sei fazer, escreva *ajuda*.");
   return anotacao(p, texto, hoje, null, ia, forcado);
 }
 
