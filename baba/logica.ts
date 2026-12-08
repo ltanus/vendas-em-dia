@@ -174,7 +174,7 @@ export function parseHora(texto: string): string | null {
   return String(h).padStart(2, "0") + ":" + String(Math.floor(min / 15) * 15).padStart(2, "0");
 }
 
-export type Intencao = "apagar" | "recuperar" | "comecar" | "feito" | "outrodia" | "cancelar" | "semresposta" | "pausa" | "continuar" | "tarefas" | "painel" | "ajuda" | "nada" | "hora" | "parados" | null;
+export type Intencao = "apagar" | "recuperar" | "comecar" | "feito" | "outrodia" | "cancelar" | "semresposta" | "pausa" | "continuar" | "tarefas" | "painel" | "ajuda" | "nada" | "hora" | "parados" | "agora" | "minimo" | null;
 export function intencao(texto: string): Intencao {
   const t = norm(texto).replace(/[.!]+$/g, "");
   if (!t) return null;
@@ -188,6 +188,8 @@ export function intencao(texto: string): Intencao {
   if (/^(pausa|pausar|parar|para|chega|mais tarde|continua depois|continuo depois|depois eu continuo|depois)$/.test(t)) return "pausa";
   if (/^(continuar|continua|seguir|retomar|proxima|proximo|voltei)$/.test(t)) return "continuar";
   if (/^(parados|clientes parados|triagem|arrumar|arrumar a lista|sem data)$/.test(t)) return "parados";
+  if (/^(e agora|o que eu faco agora|o que faco agora|acabei|terminei|to livre|estou livre|mais uma|proxima coisa|tem mais)\??$/.test(t)) return "agora";
+  if (/\b(so o minimo|fazer o minimo|o minimo hoje|modo minimo|so o essencial|sem cabeca|de ressaca|to mal hoje|hoje ta dificil|to sem energia)\b/.test(t)) return "minimo";
   if (/^(tarefas|minhas tarefas|hoje|resumo|agenda|meu dia|o que tenho hoje|o que tenho pra hoje|o que tenho para hoje)\??$/.test(t)) return "tarefas";
   if (/^(painel|meu painel|link|link do painel|abrir painel|sistema|acessar painel)$/.test(t)) return "painel";
   if (/^(ajuda|menu|help|comandos|como funciona|\?)$/.test(t)) return "ajuda";
@@ -197,7 +199,7 @@ export function intencao(texto: string): Intencao {
 }
 
 // ---------- obras
-export type Obra = { id: string; emp: string; cont?: string | null; tel?: string | null; bai?: string | null; obs?: string | null; st?: string; ult?: string | null; prox?: string | null; acao?: string | null; acao_nota?: string | null; hist?: { d: string; t: string }[]; fase?: string | null; tentativas?: number | null; ender?: string | null; contatos?: Contato[] | null; lat?: number | null; lng?: number | null; entrega?: string | null; unidades?: number | null; potencial?: number | null };
+export type Obra = { id: string; emp: string; cont?: string | null; tel?: string | null; bai?: string | null; obs?: string | null; st?: string; ult?: string | null; prox?: string | null; acao?: string | null; acao_nota?: string | null; hist?: { d: string; t: string }[]; fase?: string | null; tentativas?: number | null; ender?: string | null; contatos?: Contato[] | null; lat?: number | null; lng?: number | null; entrega?: string | null; unidades?: number | null; potencial?: number | null; adiamentos?: number | null; pessoal?: boolean | null };
 export type Contato = { nome: string; funcao?: string | null; tel?: string | null };
 const pri = (x: string) => norm(x).split(" ")[0] || "";
 /** Pessoas do cliente. Usa a lista nova; se ela não existir, monta a partir dos campos antigos de contato e telefone. */
@@ -243,8 +245,9 @@ export function linkZap(o: Obra, texto?: string | null): string | null {
 }
 const PESO: Record<string, number> = { "Em negociação": 0, "Proposta enviada": 1, "Cliente": 2, "Contato feito": 3 };
 /** Negociação e proposta primeiro; depois, a mais atrasada. */
-export function ordenaTarefas<T extends Obra>(ts: T[]): T[] {
-  return [...ts].sort((a, b) => (PESO[a.st || ""] ?? 5) - (PESO[b.st || ""] ?? 5) || String(a.prox || "").localeCompare(String(b.prox || "")));
+export function ordenaTarefas<T extends Obra>(ts: T[], meses?: number | null, hoje?: string): T[] {
+  const peso = (o: T) => (hoje && !o.pessoal && janela(o, meses, hoje)?.estado === "aberta" ? -1 : o.pessoal ? 4 : PESO[o.st || ""] ?? 5);
+  return [...ts].sort((a, b) => peso(a) - peso(b) || String(a.prox || "").localeCompare(String(b.prox || "")));
 }
 
 /** "12 tarefas: 5 mensagens, 4 ligações, 2 propostas e 1 visita (3 atrasadas)" */
@@ -290,7 +293,8 @@ function haQuanto(o: Obra, hoje: string): string | null {
   return d === 0 ? "hoje" : d === 1 ? "ontem" : `há ${d} dias`;
 }
 
-export function textoTarefa(o: Obra, i: number, total: number, hoje: string, mais?: { parada?: boolean; comoChegar?: string | null; janela?: string | null }): string {
+export function textoTarefa(o: Obra, i: number, total: number, hoje: string, mais?: { parada?: boolean; comoChegar?: string | null; janela?: string | null; roteiro?: string | null; mensagem?: string | null }): string {
+  if (o.pessoal) return [`*${i}/${total} · TAREFA SUA*`, `*${o.emp}*`, o.prox && o.prox < hoje ? `Atrasada ${difDias(hoje, o.prox)} ${difDias(hoje, o.prox) === 1 ? "dia" : "dias"}.` : "", o.adiamentos ? `Já ficou para depois ${o.adiamentos} ${o.adiamentos === 1 ? "vez" : "vezes"}.` : ""].filter(Boolean).join("\n");
   const k = acaoDe(o), n = quem(o), linhas: string[] = [], semTel = !o.tel && (k === "ligar" || k === "mensagem");
   linhas.push(`*${mais?.parada ? "PARADA " : ""}${i}/${total} · ${semTel ? "PEGAR O CONTATO" : ACOES[k].toUpperCase()}*`);
   linhas.push((n ? `*${n}* — ${o.emp}` : `*${o.emp}*`) + (o.bai ? ` · ${o.bai}` : ""));
@@ -302,6 +306,7 @@ export function textoTarefa(o: Obra, i: number, total: number, hoje: string, mai
   if (ha) extra.push("último contato " + ha);
   if (o.fase) extra.push("obra em fase de " + o.fase.toLowerCase());
   if (o.tentativas) extra.push(`${o.tentativas} ${o.tentativas === 1 ? "tentativa" : "tentativas"} sem resposta`);
+  if (o.adiamentos) extra.push(`já adiada ${o.adiamentos} ${o.adiamentos === 1 ? "vez" : "vezes"}`);
   if (extra.length) linhas.push(extra.join(" · ").replace(/^./, (c) => c.toUpperCase()) + ".");
   const hist = ultimas(o, 2);
   if (hist.length) linhas.push(hist.join("\n")); else if (o.obs) linhas.push("• " + curta(o.obs));
@@ -311,10 +316,12 @@ export function textoTarefa(o: Obra, i: number, total: number, hoje: string, mai
   if (mais?.parada) linhas.push("Quando estiver lá, me mande a *localização* para eu gravar o ponto exato, e me conte em que fase está a obra.");
   if (semTel) linhas.push("Não tenho o telefone dele. Passe na obra e pegue o contato de quem decide, ou me mande o número agora.");
   else {
-    const pronta = mensagemPronta(o), zap = linkZap(o, pronta);
+    const pronta = mais?.mensagem || mensagemPronta(o), zap = linkZap(o, pronta);
     if (o.tel) linhas.push("Tel.: " + o.tel);
-    if (zap) linhas.push((pronta ? "Abrir a conversa com a mensagem pronta: " : "Abrir a conversa: ") + zap);
-    linhas.push("Dica: " + sugestao(o));
+    if (mais?.roteiro) linhas.push("*Faça assim:*\n" + mais.roteiro);
+    if (mais?.mensagem) linhas.push("*Mensagem pronta:*\n" + mais.mensagem);
+    if (zap) linhas.push((pronta ? "Abrir a conversa com a mensagem já digitada: " : "Abrir a conversa: ") + zap);
+    if (!mais?.roteiro) linhas.push("Dica: " + sugestao(o));
   }
   return linhas.join("\n").slice(0, 1500);
 }
@@ -374,6 +381,8 @@ export const AJUDA = [
   "Sou a sua secretária 24 horas. Fale do seu jeito, como falaria com uma pessoa, a qualquer hora.",
   "• Me conte do cliente do jeito que for mais fácil: texto, áudio, foto da placa ou o contato dele. Eu guardo tudo.",
   "• *tarefas*: o que você tem para hoje",
+  "• *e agora?*: eu sempre tenho a próxima coisa para você fazer",
+  "• *só o mínimo*: em dia difícil, eu separo as 3 mais importantes e te dou tudo mastigado",
   "• *parados*: vamos arrumar os clientes que estão sem data para voltar",
   "• Me conte quando *fechou* uma venda ou quando o cliente *não tem interesse*",
   "• Em cada tarefa: *feito*, *farei outro dia*, *cancele essa tarefa* ou *não respondeu*",
@@ -495,4 +504,15 @@ export function janela(o: { entrega?: string | null; fase?: string | null }, mes
   if (d > 60) return { estado: "longe", compra, texto: `Compra prevista para perto de ${mesAno(compra)} (entrega estimada em ${mesAno(o.entrega)}).` };
   if (d >= -45) return { estado: "aberta", compra, texto: `*Janela de compra aberta*: entrega estimada em ${mesAno(o.entrega)}.` };
   return { estado: "passou", compra, texto: `Pela entrega estimada (${mesAno(o.entrega)}), a compra já deve ter acontecido. Confirme na visita.` };
+}
+
+
+/** Um conselho curto a partir dos números da semana. */
+export function conselho(n: { contatos: number; propostas: number; novos: number; vendas: number }): string {
+  if (n.vendas) return "Semana com venda fechada. O que funcionou com esse cliente vale repetir nos outros.";
+  if (n.propostas >= 3) return "Tem proposta na rua: a venda agora está em cobrar o retorno de cada uma.";
+  if (n.contatos >= 10 && !n.propostas) return "Muito contato e nenhuma proposta. Em quem dá para mandar uma proposta esta semana?";
+  if (!n.novos && n.contatos < 5) return "Poucos contatos e nenhum cliente novo. Peça _me arruma 5 empresas_ que eu encho a sua lista.";
+  if (!n.novos) return "Nenhum cliente novo na semana. Carteira que não cresce, encolhe: vale prospectar um pouco.";
+  return "Ritmo bom. Continue aparecendo: quem está presente é lembrado na hora da compra.";
 }
