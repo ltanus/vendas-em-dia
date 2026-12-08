@@ -16,7 +16,8 @@ const VERSAO = env("WHATSAPP_API_VERSION") || "v25.0";
 const MODELO_MANHA = env("WHATSAPP_TEMPLATE_MANHA") || "resumo_do_dia";
 const MODELO_IA = env("BABA_MODELO") || "claude-haiku-5-5";
 
-const ZAPI = env("ZAPI_INSTANCE") && env("ZAPI_TOKEN") && env("ZAPI_CLIENT_TOKEN") ? `https://api.z-api.io/instances/${env("ZAPI_INSTANCE")}/token/${env("ZAPI_TOKEN")}` : "";
+// ZAPI_CLIENT_TOKEN só é exigido pela Z-API quando o "token de segurança da conta" está ativado lá
+const ZAPI = env("ZAPI_INSTANCE") && env("ZAPI_TOKEN") ? `https://api.z-api.io/instances/${env("ZAPI_INSTANCE")}/token/${env("ZAPI_TOKEN")}` : "";
 const USA_ZAPI = !!env("ZAPI_INSTANCE") || !env("WHATSAPP_TOKEN"); // decide o formato das mensagens (sem botões), mesmo em ensaio
 
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false, autoRefreshToken: false } });
@@ -44,7 +45,7 @@ async function chamaMeta(corpo: Record<string, unknown>): Promise<{ ok: boolean;
 async function chamaZapi(tel: string, texto: string): Promise<{ ok: boolean; erro?: string }> {
   if (!ZAPI) return { ok: false, erro: "ensaio: Z-API ainda não conectada" };
   try {
-    const r = await fetch(ZAPI + "/send-text", { method: "POST", headers: { "Client-Token": env("ZAPI_CLIENT_TOKEN"), "Content-Type": "application/json" }, body: JSON.stringify({ phone: tel, message: texto.slice(0, 4000), delayTyping: 2 }) });
+    const r = await fetch(ZAPI + "/send-text", { method: "POST", headers: { ...(env("ZAPI_CLIENT_TOKEN") ? { "Client-Token": env("ZAPI_CLIENT_TOKEN") } : {}), "Content-Type": "application/json" }, body: JSON.stringify({ phone: tel, message: texto.slice(0, 4000), delayTyping: 2 }) });
     if (r.ok) return { ok: true };
     return { ok: false, erro: (await r.text()).slice(0, 500) };
   } catch (e) { return { ok: false, erro: String(e).slice(0, 300) }; }
