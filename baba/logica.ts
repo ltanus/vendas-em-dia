@@ -400,12 +400,22 @@ export function listaDeTabela(texto: string): Cand[] {
 
 // ---------- uma dica por manhã, em ordem, para o vendedor ir descobrindo a Babá aos poucos
 export const DICAS = [
-  "pode me mandar *áudio* contando do cliente. Eu guardo junto com ele.",
+  "pode me mandar *áudio* contando do cliente. Eu escuto, entendo e guardo.",
   "viu uma obra na rua? Manda a *foto da placa* que eu cadastro para você.",
+  "não sabe o que escrever para um cliente? Diga _escreve uma mensagem para a Fulana_ e eu preparo o texto.",
+  "precisa de cliente novo? Peça: _me arruma 10 construtoras da minha região_. Eu procuro na internet.",
   "quando *fechar* uma venda, me conta. Eu marco como cliente e já te lembro do pós-venda.",
-  "se o cliente *não tem interesse*, me fala. Eu tiro da lista para você não perder tempo com ele.",
+  "antes de uma visita, peça: _me prepara para falar com a Fulana_. Eu te mando uma ficha da empresa.",
+  "o cliente disse que está caro? Me conta o que ele falou que eu te sugiro o que responder.",
+  "quer saber com quem falar numa empresa? Pergunte: _quem compra na Fulana?_",
   "escreva *painel* e eu te mando o link para ver todos os clientes no navegador.",
+  "tem visita hoje? Peça _minha rota_ e eu organizo por bairro, com o mapa.",
+  "me mande a sua *tabela de preços* (com a palavra tabela na legenda) e depois é só perguntar o valor.",
+  "pergunte _que obra nova está começando na minha região?_ e eu procuro lançamentos para você.",
+  "conversou bastante com um cliente? Cole a conversa aqui que eu resumo e guardo no cadastro dele.",
+  "se o cliente *não tem interesse*, me fala o motivo. Depois eu te mostro por que você mais perde venda.",
+  "peça _como foi minha semana?_ a qualquer hora. Toda sexta eu te mando o raio-x sozinha.",
+  "toda segunda eu procuro *novidades* dos seus clientes mais quentes, para você ter motivo de ligar.",
   "pode me encaminhar o *contato* do cliente direto da agenda do WhatsApp.",
   "se sobrar um tempo, escreva *parados* e a gente arruma os clientes sem data para voltar.",
-  "para mudar a hora em que eu te chamo, escreva *horário 7h30*.",
 ];
