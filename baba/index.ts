@@ -11,7 +11,7 @@ import * as L from "./logica.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const DOMINIO = "@vendasemdia.app";
-const SITE = env("BABA_SITE") || "https://ltanus.github.io/vendas-em-dia/";
+const SITE = env("BABA_SITE") || "https://ltanus.github.io/vendas-em-dia/painel/";
 const VERSAO = env("WHATSAPP_API_VERSION") || "v25.0";
 const MODELO_MANHA = env("WHATSAPP_TEMPLATE_MANHA") || "resumo_do_dia";
 const MODELO_IA = env("BABA_MODELO") || "claude-sonnet-5-5"; // qualidade primeiro; para baratear depois, trocar pelo segredo BABA_MODELO
