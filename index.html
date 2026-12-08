@@ -45,6 +45,7 @@ body:not(.fora) #entrada{display:none}
       <button type="submit" class="bt pri" id="enBotao">Entrar</button>
       <p class="msg" id="enMsg" role="alert"></p>
       <button type="button" class="bt sutil" id="btPrimeiro">Primeiro acesso? Crie sua senha</button>
+      <p style="margin:0;color:var(--mut);font-size:13.5px">Cadastrou pelo WhatsApp? Escreva <b>painel</b> para a Babá e entre pelo link que ela mandar.</p>
     </form>
   </div>
 </section>
@@ -376,8 +377,8 @@ function entra(user){
   var u=String(user.email||"").split("@")[0];
   E.usuario={id:user.id,email:user.email,nome:u.charAt(0).toUpperCase()+u.slice(1),padrao:false};
   document.body.classList.remove("fora");$("#btConta").textContent=E.usuario.nome;
-  sb.from("perfis").select("nome,senha_trocada").eq("id",user.id).maybeSingle().then(function(r){
-    if(r.data){E.usuario.nome=r.data.nome||E.usuario.nome;E.usuario.padrao=!r.data.senha_trocada;$("#btConta").textContent=E.usuario.nome;if(E.usuario.padrao)avisoSenha()}
+  sb.from("perfis").select("nome,senha_trocada,telefone,hora_manha").eq("id",user.id).maybeSingle().then(function(r){
+    if(r.data){E.usuario.telefone=r.data.telefone||"";E.usuario.hora=String(r.data.hora_manha||"08:00").slice(0,5);E.usuario.nome=r.data.nome||E.usuario.nome;E.usuario.padrao=!r.data.senha_trocada;$("#btConta").textContent=E.usuario.nome;if(E.usuario.padrao)avisoSenha()}
   });
   carrega();
 }
@@ -424,12 +425,28 @@ $("#formEntrada").addEventListener("submit",function(ev){
 function contaHtml(){
   var n=E.usuario?E.usuario.nome:"";
   return '<div class="folha-topo"><h2 id="folhaTitulo">Conta de '+esc(n)+'</h2><button type="button" class="bt" data-fecha>Fechar</button></div>'+
+    '<div class="bloco"><h3>WhatsApp da Babá</h3><div style="color:var(--mut);font-size:14px">A Babá reconhece você por este número e manda as tarefas do dia nele.</div>'+
+    '<div class="grade"><label class="campo">Seu WhatsApp, com DDD<input id="ctTel" inputmode="tel" autocomplete="tel" value="'+esc(E.usuario&&E.usuario.telefone?E.usuario.telefone.replace(/^55/,""):"")+'" placeholder="31 99999-0000"></label>'+
+    '<label class="campo">Hora do resumo da manhã<input id="ctHora" type="time" step="900" value="'+esc(E.usuario&&E.usuario.hora||"08:00")+'"></label></div>'+
+    '<div class="acoes"><button type="button" class="bt pri" data-salvatel>Salvar</button><span class="salvo" id="ctTelMsg" role="status"></span></div></div>'+
     '<div class="bloco"><h3>Trocar senha</h3>'+
     '<label class="campo">Senha atual<input id="ctAtual" type="password" autocomplete="current-password"></label>'+
     '<label class="campo">Nova senha (8 caracteres ou mais)<input id="ctNova" type="password" autocomplete="new-password"></label>'+
     '<label class="campo">Repita a nova senha<input id="ctRep" type="password" autocomplete="new-password"></label>'+
     '<div class="acoes"><button type="button" class="bt pri" data-trocasenha>Trocar senha</button><span class="salvo" id="ctMsg" role="status"></span></div></div>'+
     '<div class="bloco"><h3>Sessão</h3><div class="acoes"><button type="button" class="bt" data-sair>Sair do painel</button></div></div>';
+}
+function salvaTel(){
+  var m=$("#ctTelMsg"),dg=$("#ctTel").value.replace(/\D/g,""),hr=$("#ctHora").value||"08:00",erro=function(t){m.style.color="var(--crit)";m.textContent=t};
+  if(!E.usuario||!sb)return;
+  if(dg.indexOf("55")===0&&dg.length>=12)dg=dg.slice(2);
+  if(dg&&dg.length!==10&&dg.length!==11){erro("Digite o número com DDD, como 31 99999-0000.");return}
+  var dados={hora_manha:hr,telefone:dg?"55"+dg:null,telefone_chave:dg?"55"+dg.slice(0,2)+dg.slice(-8):null};
+  m.style.color="";m.textContent="Salvando…";
+  sb.from("perfis").update(dados).eq("id",E.usuario.id).select("id").then(function(r){
+    if(r.error){erro(r.error.code==="23505"?"Esse número já está em outra conta.":"Não foi possível salvar agora. Tente de novo.");return}
+    E.usuario.telefone=dados.telefone||"";E.usuario.hora=hr;m.textContent="Salvo.";
+  },function(){erro("Não foi possível salvar agora. Tente de novo.")});
 }
 function trocaSenha(){
   var m=$("#ctMsg"),at=$("#ctAtual").value,nv=$("#ctNova").value,rp=$("#ctRep").value,erro=function(t){m.style.color="var(--crit)";m.textContent=t};
@@ -507,13 +524,14 @@ function comHist(o,texto){var h=(o.hist||[]).slice(0,49);h.unshift({d:hoje(),t:t
 function marcaProx(id,data,rotulo){var o=E.porId[id];if(!o)return;grava(id,{prox:data,hist:comHist(o,rotulo)})}
 
 document.addEventListener("click",function(ev){
-  var t=ev.target.closest("[data-abre],[data-move],[data-vai],[data-maiscol],[data-passo],[data-acao],[data-qd],[data-salvapasso],[data-feito],[data-fora],[data-falei],[data-nota],[data-limpa],[data-resolve],[data-salva],[data-fecha],[data-sair],[data-trocasenha],#maisSem,#maisObras,#btNova,#btConta");
+  var t=ev.target.closest("[data-abre],[data-salvatel],[data-move],[data-vai],[data-maiscol],[data-passo],[data-acao],[data-qd],[data-salvapasso],[data-feito],[data-fora],[data-falei],[data-nota],[data-limpa],[data-resolve],[data-salva],[data-fecha],[data-sair],[data-trocasenha],#maisSem,#maisObras,#btNova,#btConta");
   if(ev.target.id==="fundo"){fechaFolha();return}
   if(!t)return;
   var d=t.dataset,o;
   if(t.id==="btConta"){E.ficha="conta";desenhaFicha();return}
   if("sair" in d){sai();return}
   if("trocasenha" in d){trocaSenha();return}
+  if("salvatel" in d){salvaTel();return}
   if(t.id==="maisSem"){E.maisSem+=15;desenha();return}
   if(t.id==="maisObras"){E.maisObras+=60;desenha();return}
   if(t.id==="btNova"){E.ficha="nova";desenhaFicha();var e=$("#fxEmp");if(e)e.focus();return}
@@ -594,7 +612,20 @@ $("#dataHoje").textContent=new Date().toLocaleDateString("pt-BR",{weekday:"short
 desenha();
 
 try{sb=window.supabase.createClient(SB_URL,SB_KEY)}catch(e){sb=null}
-if(sb){sb.auth.getSession().then(function(r){var ses=r.data&&r.data.session;if(ses&&ses.user&&!E.usuario)entra(ses.user)},function(){})}
+var tk=null;try{tk=new URLSearchParams(location.search).get("t")}catch(e){}
+if(sb&&tk){
+  try{history.replaceState(null,"",location.pathname+location.hash)}catch(e){}
+  $("#enMsg").style.color="var(--mut)";$("#enMsg").textContent="Abrindo o seu painel…";
+  var falhou=function(){$("#enMsg").style.color="";$("#enMsg").textContent="Esse link já foi usado ou venceu. Peça outro para a Babá escrevendo painel no WhatsApp."};
+  sb.auth.verifyOtp({token_hash:tk,type:"magiclink"}).then(function(r){
+    if(r.error||!r.data||!r.data.user)return sb.auth.verifyOtp({token_hash:tk,type:"email"});
+    return r;
+  }).then(function(r){
+    if(r.error||!r.data||!r.data.user){falhou();return}
+    $("#enMsg").style.color="";$("#enMsg").textContent="";entra(r.data.user);
+  },falhou);
+}
+else if(sb){sb.auth.getSession().then(function(r){var ses=r.data&&r.data.session;if(ses&&ses.user&&!E.usuario)entra(ses.user)},function(){})}
 else{$("#enMsg").textContent="Não foi possível conectar. Confira a internet e abra a página de novo."}
 })();
 </script>

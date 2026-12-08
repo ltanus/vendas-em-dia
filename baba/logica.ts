@@ -203,16 +203,24 @@ export function extraiAnotacao(texto: string): { emp: string; cont: string | nul
   return { emp, cont: c ? c[1] : null, tel };
 }
 
-/** Acha, entre as obras do vendedor, uma cujo nome aparece no texto (para anotar nela em vez de criar outra). */
+const GENERICAS = /\b(construtora|construcoes|construcao|engenharia|eng|incorporadora|incorporacao|incorporacoes|empreendimentos|empreendimento|obra|obras|residencial|residence|edificio|ed|grupo|ltda|spe|da|de|do|e)\b/g;
+const limpo = (x: string) => norm(x).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+/** Acha, entre as obras do vendedor, uma citada no texto (para anotar nela em vez de criar outra).
+ *  Vale o nome inteiro ou o nome sem as palavras genéricas ("Construtora Alfa" casa com "alfa pediu amostra").
+ *  Se duas obras empatam, não escolhe nenhuma. */
 export function obraCitada(texto: string, obras: { id: string; emp: string }[]): string | null {
-  const t = " " + norm(texto).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ") + " ";
-  let melhor: { id: string; n: number } | null = null;
+  const t = " " + limpo(texto) + " ";
+  let melhor: { id: string; n: number } | null = null, empate = false;
   for (const o of obras) {
-    const e = norm(o.emp).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
-    if (e.length < 4) continue;
-    if (t.includes(" " + e + " ") && (!melhor || e.length > melhor.n)) melhor = { id: o.id, n: e.length };
+    const inteiro = limpo(o.emp), nucleo = inteiro.replace(GENERICAS, " ").replace(/\s+/g, " ").trim();
+    let n = 0;
+    if (inteiro.length >= 4 && t.includes(" " + inteiro + " ")) n = inteiro.length + 100;
+    else if (nucleo.length >= 3 && t.includes(" " + nucleo + " ")) n = nucleo.length;
+    if (!n) continue;
+    if (!melhor || n > melhor.n) { melhor = { id: o.id, n }; empate = false; }
+    else if (n === melhor.n && o.id !== melhor.id) empate = true;
   }
-  return melhor ? melhor.id : null;
+  return melhor && !empate ? melhor.id : null;
 }
 
 export const AJUDA = [
