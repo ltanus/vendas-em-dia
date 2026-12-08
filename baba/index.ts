@@ -481,7 +481,7 @@ async function modoMinimo(p: Perfil, hoje: string) {
   if (vai.length) await db.from("obras").update({ prox: depois }).eq("dono", p.id).in("id", vai.map((o) => o.id));
   p.conversa = { ...(p.conversa.ultima ? { ultima: p.conversa.ultima } : {}), triDia: hoje, fila: fica.map((o) => o.id), i: 0, feitas: 0, minimo: true };
   await salvaConversa(p);
-  await envia(p.telefone, `Combinado, hoje é só o essencial. Tem dia que é assim, e tudo bem.\n\nSeparei ${fica.length === 1 ? "a mais importante" : "as " + fica.length + " mais importantes"}${vai.length ? ` e passei as outras ${vai.length} para ${L.dataFalada(depois, hoje)}` : ""}. Vou te dar tudo mastigado: é só seguir o que eu mandar, uma de cada vez.`);
+  await envia(p.telefone, `Combinado, hoje é só o essencial. Tem dia que é assim, e tudo bem.\n\nSeparei ${fica.length === 1 ? "a mais importante" : "as " + fica.length + " mais importantes"}${vai.length ? ` e passei ${vai.length === 1 ? "a outra" : "as outras " + vai.length} para ${L.dataFalada(depois, hoje)}` : ""}. Vou te dar tudo mastigado: é só seguir o que eu mandar, uma de cada vez.`);
   return mandaTarefa(p, hoje);
 }
 /** Depois de resolver um cliente, segue de onde estava: próxima tarefa, próximo parado ou nada. */
@@ -574,7 +574,7 @@ async function acaoNaTarefa(p: Perfil, it: string, texto: string, hoje: string) 
     const data = L.achaData(texto, hoje); const nova = dia(p, data && data > hoje ? data : L.somaDias(hoje, 1)), vezes = (o.adiamentos || 0) + 1;
     if (vezes >= 3 && !data && (p.insistencia || "normal") !== "leve") { // terceira vez: em vez de só adiar, pergunta o que está travando
       c.aguarda = "travou"; c.obra = o.id; c.depoisAvanca = true; await salvaConversa(p);
-      return envia(p.telefone, `Essa do *${o.emp}* já ficou para depois ${vezes - 1} vezes. Sem bronca: o que está travando?\n\nPosso *escrever a mensagem* para você mandar agora, *tirar da lista*, ou deixar para *outro dia* mesmo. Se preferir, me conta o motivo.`);
+      return envia(p.telefone, `A tarefa de *${o.emp}* já ficou para depois ${vezes - 1} vezes. Sem bronca: o que está travando?\n\nPosso *escrever a mensagem* para você mandar agora, *tirar da lista*, ou deixar para *outro dia* mesmo. Se preferir, me conta o motivo.`);
     }
     await altera(p, o, { prox: nova, adiamentos: vezes }, "Adiada para " + L.br(nova), hoje);
     await envia(p.telefone, `Tudo bem. *${o.emp}* ficou para ${L.dataFalada(nova, hoje)}.`);
