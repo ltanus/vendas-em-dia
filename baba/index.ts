@@ -987,7 +987,7 @@ async function guardaObrasPub(p: Perfil, ids: string[], hoje: string) {
     n++; nomes.push(rua);
   }
   if (!n) return envia(p.telefone, "Não consegui guardar agora (pode ser que já estejam na sua lista). Tente de novo daqui a pouco.");
-  return envia(p.telefone, `Guardei ${n} ${n === 1 ? "obra" : "obras"} na sua lista: ${nomes.join("; ")}.\nPróximo passo de ${n === 1 ? "cada uma" : "todas"}: visita ${L.dataFalada(quando, hoje)}, para ver na placa quem é a construtora e quem compra acabamento. Elas já entram na sua rota.\n\nSe quiser, eu procuro a construtora na internet: diga _busca os dados da ${("Obra " + nomes[0]).slice(0, 60)}_.`);
+  return envia(p.telefone, `Guardei ${n} ${n === 1 ? "obra" : "obras"} na sua lista: ${nomes.join("; ")}.\nPróximo passo${n === 1 ? "" : " de todas"}: visita ${L.dataFalada(quando, hoje)}, para ver na placa quem é a construtora e quem compra acabamento. Elas já entram na sua rota.\n\nSe quiser, eu procuro a construtora na internet: diga _busca os dados da ${("Obra " + nomes[0]).slice(0, 60)}_.`);
 }
 /** Aviso mensal: quando sai arquivo novo da prefeitura, cada vendedor de BH recebe as obras novas, de manhã, em dia de trabalho. */
 async function avisaObrasPublicas(agoraForcada?: string, so?: string) {

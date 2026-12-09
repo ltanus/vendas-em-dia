@@ -604,7 +604,7 @@ export function enderCurto(e: string | null | undefined): string {
   return rua + (partes[1] ? ", " + partes[1] : "");
 }
 export function linhaObraPub(o: ObraPub, i: number, hoje: string, meses?: number | null): string {
-  const tam = [o.pavimentos ? `${o.pavimentos} ${o.pavimentos === 1 ? "pavimento" : "pavimentos"}` : "", (o.unid_res || 0) + (o.unid_nres || 0) ? `${(o.unid_res || 0) + (o.unid_nres || 0)} unidades` : "", o.area ? `${n0(+o.area)} m²` : ""].filter(Boolean).join(", ");
+  const tam = [o.pavimentos ? `${o.pavimentos} ${o.pavimentos === 1 ? "pavimento" : "pavimentos"}${o.pavimentos > 45 ? " (soma dos blocos)" : ""}` : "", (o.unid_res || 0) + (o.unid_nres || 0) ? `${(o.unid_res || 0) + (o.unid_nres || 0)} unidades` : "", o.area ? `${n0(+o.area)} m²` : ""].filter(Boolean).join(", ");
   const fase = o.inicio ? `obra iniciada em ${br(o.inicio)}` : o.alvara_em ? `alvará de ${br(o.alvara_em)}, ainda sem início comunicado` : "alvará em vigor";
   const ent = entregaEstimada(o, hoje), compra = somaMeses(ent, -(meses || 6));
   const mapa = o.lat && o.lng ? `\n   Mapa: https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lng}` : "";
