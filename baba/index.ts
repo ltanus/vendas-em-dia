@@ -989,22 +989,35 @@ async function guardaObrasPub(p: Perfil, ids: string[], hoje: string) {
   if (!n) return envia(p.telefone, "Não consegui guardar agora (pode ser que já estejam na sua lista). Tente de novo daqui a pouco.");
   return envia(p.telefone, `Guardei ${n} ${n === 1 ? "obra" : "obras"} na sua lista: ${nomes.join("; ")}.\nPróximo passo${n === 1 ? "" : " de todas"}: visita ${L.dataFalada(quando, hoje)}, para ver na placa quem é a construtora e quem compra acabamento. Elas já entram na sua rota.\n\nSe quiser, eu procuro a construtora na internet: diga _busca os dados da ${("Obra " + nomes[0]).slice(0, 60)}_.`);
 }
-/** Aviso mensal: quando sai arquivo novo da prefeitura, cada vendedor de BH recebe as obras novas, de manhã, em dia de trabalho. */
+const OFERTA_OBRAS = (bh: boolean) => bh
+  ? "Uma novidade: eu acompanho as *obras licenciadas pela Prefeitura de Belo Horizonte* (dado público oficial). Quando sair obra nova de porte, eu te mostro as maiores, com endereço, tamanho e a época provável de compra de acabamento.\n\nQuer receber? Responda *sim* ou *não*."
+  : "Uma novidade: eu acompanho as *obras licenciadas* em bases públicas oficiais. Hoje tenho Belo Horizonte, e as outras cidades estão chegando.\n\nQuer que eu te avise das obras novas da sua região assim que eu tiver? Responda *sim* ou *não*.";
+/** De manhã, em dia de trabalho: pergunta as cidades a quem não informou, oferece os dados de obras uma vez, e só manda a lista para quem disse sim. */
 async function avisaObrasPublicas(agoraForcada?: string, so?: string) {
   const { data: f } = await db.from("fontes_publicas").select("concluido_em").eq("fonte", "pbh").maybeSingle();
-  if (!f?.concluido_em) return 0;
-  const hoje = L.hojeSP(), agora = agoraForcada || L.horaSP(), [ah, am] = agora.split(":").map(Number), pronto = L.hojeSP(new Date(f.concluido_em));
-  let q = db.from("perfis").select("id,nome,telefone,telefone_chave,hora_manha,dias_trabalho,regiao,conversa,obras_pub_em,meses_compra").not("telefone", "is", null);
+  const hoje = L.hojeSP(), agora = agoraForcada || L.horaSP(), [ah, am] = agora.split(":").map(Number), pronto = f?.concluido_em ? L.hojeSP(new Date(f.concluido_em)) : null;
+  let q = db.from("perfis").select("id,nome,telefone,telefone_chave,hora_manha,dias_trabalho,regiao,conversa,obras_pub_em,meses_compra,quer_obras,obras_perg_em").not("telefone", "is", null);
   if (so) q = q.eq("telefone", so);
   const { data } = await q; let n = 0;
   for (const p of (data as any[]) ?? []) {
     if (!so && /^55\d{2}90000000\d$/.test(p.telefone)) continue;
-    if (!ehBH(p) || (p.obras_pub_em && p.obras_pub_em >= pronto)) continue;
     const dias = p.dias_trabalho || [1, 2, 3, 4, 5], [h, m] = String(p.hora_manha || "08:00").split(":").map(Number), min = ah * 60 + am - (h * 60 + m);
     if (!dias.includes(L.diaSemana(hoje)) || min < 90 || min > 360) continue;
     if (p.conversa?.aguarda) continue; // está no meio de outra conversa: fica para a próxima volta
+    const nome = String(p.nome || "").split(" ")[0], c = p.conversa || {};
+    if (!p.regiao) { // ainda não disse onde atende: pergunta uma vez
+      if (p.obras_perg_em) continue;
+      await db.from("perfis").update({ obras_perg_em: hoje, conversa: { ...c, aguarda: "cidades" } }).eq("id", p.id);
+      await envia(p.telefone, `${nome}, uma pergunta rápida para eu te ajudar melhor: *quais cidades você atende?* Pode responder do seu jeito (ex.: _BH, Contagem e Betim_).`); n++; continue;
+    }
+    if (p.quer_obras == null) { // nunca foi perguntado: oferece uma vez
+      if (p.obras_perg_em) continue;
+      await db.from("perfis").update({ obras_perg_em: hoje, conversa: { ...c, aguarda: "quer_obras" } }).eq("id", p.id);
+      await envia(p.telefone, OFERTA_OBRAS(ehBH(p))); n++; continue;
+    }
+    if (!p.quer_obras || !pronto || !ehBH(p) || (p.obras_pub_em && p.obras_pub_em >= pronto)) continue;
     await db.from("perfis").update({ obras_pub_em: hoje }).eq("id", p.id);
-    if (await obrasOficiais({ ...p, conversa: p.conversa || {} } as Perfil, hoje, { desde: p.obras_pub_em ? L.somaDias(p.obras_pub_em, -20) : null, pedido: false })) n++;
+    if (await obrasOficiais({ ...p, conversa: c } as Perfil, hoje, { desde: p.obras_pub_em ? L.somaDias(p.obras_pub_em, -20) : null, pedido: false })) n++;
   }
   return n;
 }
@@ -1433,6 +1446,28 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
     }
     await salvaConversa(p);
     if (it === "nada" || /^(nenhuma|nao fiz|nao|nada)$/.test(n0)) return envia(p.telefone, "Sem problema. Amanhã a gente começa por elas. Descansa!");
+  }
+  // respondeu quais cidades atende
+  if (c.aguarda === "cidades") {
+    delete c.aguarda;
+    if (!it && texto.trim().length >= 2 && texto.length <= 160 && !/\?$/.test(texto.trim())) {
+      const regiao = texto.trim().replace(/^(eu )?(atendo|trabalho em|vendo em|sou de)\s+/i, "").slice(0, 120);
+      c.aguarda = "quer_obras"; await db.from("perfis").update({ regiao, conversa: c }).eq("id", p.id); p.regiao = regiao;
+      return envia(p.telefone, `Anotei: ${regiao}.\n\n${OFERTA_OBRAS(ehBH(p))}`);
+    }
+    await salvaConversa(p);
+  }
+  // respondeu se quer os dados de obras
+  if (c.aguarda === "quer_obras") {
+    delete c.aguarda; const quer = it === "comecar" || SIM.test(n0) || /^(quero|sim quero|manda|pode mandar|claro que sim)\b/.test(n0), nao = it === "nada" || /^(nao|n|nao quero|agora nao|depois)$/.test(n0);
+    if (quer || nao) {
+      await db.from("perfis").update({ quer_obras: quer, conversa: c, ...(quer ? { obras_pub_em: hoje } : {}) }).eq("id", p.id);
+      if (!quer) return envia(p.telefone, "Tudo bem, não mando. Se mudar de ideia, é só pedir _obras novas_.");
+      if (!ehBH(p)) return envia(p.telefone, "Combinado. Assim que eu tiver a base da sua região, eu te aviso das obras novas.");
+      await envia(p.telefone, "Combinado. Vou te avisar sempre que sair obra nova. Para começar, veja as mais recentes:");
+      return obrasOficiais(p, hoje, { pedido: true });
+    }
+    await salvaConversa(p);
   }
   // escolhendo obras da base da prefeitura
   if (c.aguarda === "obras_pub" && Array.isArray(c.pub)) {
