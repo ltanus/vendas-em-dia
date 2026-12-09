@@ -379,10 +379,7 @@ async function cadastro(tel: string, chave: string, texto: string, ehTexto: bool
   if (error || !data?.user) return envia(tel, "Não consegui terminar o seu cadastro agora. Tenta de novo daqui a pouco.");
   await db.from("perfis").update({ nome: c.nome, telefone: tel, telefone_chave: chave, vende: c.vende, regiao: c.regiao, meta_dia: meta, etapas, senha_trocada: true, ultima_msg_em: new Date().toISOString(), conversa: { aguarda: "lista" } }).eq("id", data.user.id);
   await db.from("wa_cadastros").delete().eq("telefone_chave", chave);
-  await envia(tel, `Pronto, ${String(c.nome).split(" ")[0]}! Cadastro feito, com meta de ${meta} ${meta === 1 ? "contato" : "contatos"} por dia${etapas ? " e o seu funil assim: " + etapas.join(" > ") : ""}.`);
-  const tp = await textoPainel(data.user.id, true);
-  if (tp) { await envia(tel, tp); await db.from("perfis").update({ painel_avisado: L.hojeSP() }).eq("id", data.user.id); }
-  return envia(tel, `Agora, a sua carteira. Você já tem alguma *lista de clientes*? Pode me mandar do jeito que estiver: Excel, PDF, Word, foto do caderno ou a conversa exportada do WhatsApp. Eu leio e te mostro antes de guardar.\n\nSe preferir começar do zero, diga *do zero*.`);
+  return envia(tel, `Pronto, ${String(c.nome).split(" ")[0]}! Cadastro feito, com meta de ${meta} ${meta === 1 ? "contato" : "contatos"} por dia${etapas ? " e o seu funil assim: " + etapas.join(" > ") : ""}.\n\nAgora, a sua carteira. Você já tem alguma *lista de clientes*? Pode me mandar do jeito que estiver: Excel, PDF, Word, foto do caderno ou a conversa exportada do WhatsApp. Eu leio e te mostro antes de guardar.\n\nSe preferir começar do zero, diga *do zero*.`);
 }
 
 // ---------- fila de tarefas
@@ -693,6 +690,20 @@ async function textoPainel(id: string, primeira = false): Promise<string | null>
   const token = data?.properties?.hashed_token;
   if (error || !token) return null;
   return `${primeira ? "Você também tem um *painel* para ver tudo na tela grande (celular ou computador): suas tarefas de hoje, todos os clientes, o funil e o mapa." : "Aqui está o seu *painel*, com as tarefas de hoje, todos os clientes, o funil e o mapa."}\n\nPara entrar, toque neste link:\n${SITE}?t=${token}\n\n*Como funciona o acesso*\n• Não tem usuário nem senha. O link já é a sua entrada.\n• Ele vale por 1 hora e abre uma vez só. É pessoal: não passe para ninguém.\n• Depois de aberto, o painel costuma continuar aberto naquele aparelho.\n• Quando precisar entrar de novo, é só me escrever *painel* que eu mando um link novo.`;
+}
+// A Babá apresenta as coisas aos poucos, conforme a pessoa conversa: primeiro o painel, depois as obras.
+const PAINEL_APOS = 8, OBRAS_APOS = 15;
+async function conversou(tel: string): Promise<number> {
+  const { count } = await db.from("wa_mensagens").select("id", { count: "exact", head: true }).eq("telefone", tel).eq("direcao", "entrada");
+  return count || 0;
+}
+/** Depois de responder: se a pessoa já conversou o bastante e ainda não conhece o painel, apresenta (fora do meio de uma pergunta). */
+async function apresentaPainel(id: string, tel: string) {
+  const { data: p } = await db.from("perfis").select("painel_avisado,conversa").eq("id", id).maybeSingle();
+  if (!p || p.painel_avisado || (p.conversa as any)?.aguarda || (await conversou(tel)) < PAINEL_APOS) return;
+  await db.from("perfis").update({ painel_avisado: L.hojeSP() }).eq("id", id);
+  const tp = await textoPainel(id, true);
+  if (tp) await envia(tel, "Agora que a gente já conversou um pouco, deixa eu te mostrar mais uma coisa.\n\n" + tp);
 }
 async function linkDoPainel(p: { id: string; telefone: string }) {
   const t = await textoPainel(p.id);
@@ -1053,12 +1064,15 @@ async function avisaObrasPublicas(agoraForcada?: string, so?: string) {
     const parado = !p.ultima_msg_em || Date.now() - new Date(p.ultima_msg_em).getTime() > 90 * 60e3;
     if (p.conversa?.aguarda && !parado) continue; // está no meio de outra conversa: fica para a próxima volta
     const nome = String(p.nome || "").split(" ")[0], c = p.conversa || {};
-    if (!p.painel_avisado) { // nunca soube do painel: apresenta uma vez, com o link e como entrar
+    const falas = await conversou(p.telefone);
+    if (!p.painel_avisado) { // ainda não conhece o painel: só depois de conversar um pouco
+      if (falas < PAINEL_APOS) continue;
       await db.from("perfis").update({ painel_avisado: hoje }).eq("id", p.id);
       const tp = await textoPainel(p.id, true);
       if (tp) { await envia(p.telefone, `${nome}, um recado importante que eu ainda não tinha te dado.\n\n${tp}`); n++; }
       continue;
     }
+    if (falas < OBRAS_APOS || p.painel_avisado >= hoje) continue; // um assunto novo por vez: obras só mais adiante, e nunca no mesmo dia do painel
     if (!p.regiao) { // ainda não disse onde atende: pergunta uma vez
       if (p.obras_perg_em) continue;
       await db.from("perfis").update({ obras_perg_em: hoje, conversa: { ...c, aguarda: "cidades" } }).eq("id", p.id);
@@ -1692,7 +1706,8 @@ async function recebe(msg: any) {
   const { data: p } = await db.from("perfis").select("id,nome,telefone,hora_manha,conversa,ultima_msg_em,dias_trabalho,meta_dia,vende,regiao,partida,chegada,meses_compra,insistencia,cobrar,combinados,etapas,gestor,pedido_gestor").eq("telefone_chave", chave).maybeSingle();
   if (!p) return cadastro(tel, chave, texto, msg.type === "text");
   await db.from("perfis").update({ ultima_msg_em: new Date().toISOString(), telefone: tel }).eq("id", p.id);
-  return conversa({ ...(p as any), telefone: tel, dias: (p as any).dias_trabalho } as Perfil, msg, texto, botao);
+  await conversa({ ...(p as any), telefone: tel, dias: (p as any).dias_trabalho } as Perfil, msg, texto, botao);
+  await apresentaPainel(p.id, tel).catch((e) => console.error("erro ao apresentar o painel", e));
 }
 
 // ---------- resumo da manhã (chamado pelo agendador a cada 15 minutos)
