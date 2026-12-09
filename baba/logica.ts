@@ -590,10 +590,23 @@ export function bairroDe(p: Ponto, bairros: Bairro[]): string | null {
   for (const b of bairros) { const d = km(p, b); if (d < dist) { dist = d; melhor = b.nome; } }
   return melhor;
 }
-export type ObraPub = { fonte: string; id_fonte: string; cidade: string; ender?: string | null; bairro?: string | null; titulo?: string | null; uso?: string | null; area?: number | null; pavimentos?: number | null; unid_res?: number | null; unid_nres?: number | null; alvara_em?: string | null; validade?: string | null; inicio?: string | null; baixa?: string | null; lat?: number | null; lng?: number | null };
+export type ObraPub = { fonte: string; id_fonte: string; cidade: string; ender?: string | null; bairro?: string | null; titulo?: string | null; uso?: string | null; area?: number | null; pavimentos?: number | null; unid_res?: number | null; unid_nres?: number | null; alvara_em?: string | null; validade?: string | null; inicio?: string | null; baixa?: string | null; lat?: number | null; lng?: number | null; empresa?: string | null; cnpj?: string | null };
+/** Cidades que o vendedor atende, a partir do que ele escreveu ("BH, Contagem e Betim"), sem acento e em minúsculas. */
+export function cidadesDe(regiao: string | null | undefined): string[] {
+  const out = new Set<string>();
+  for (let x of norm(regiao || "").split(/,|;|\/|\+|\be\b|\bou\b|\n/)) {
+    x = x.replace(/\b(grande|gde|regiao metropolitana de|regiao metropolitana|regiao de|regiao|rm|rmbh|metropolitana|cidade de|todo o|toda a|interior de|centro de)\b/g, " ").replace(/[^a-z' -]/g, " ").replace(/\s+/g, " ").trim();
+    if (x === "bh" || x === "belo hte" || x === "belzonte") x = "belo horizonte";
+    if (x === "sp" || x === "sampa") x = "sao paulo";
+    if (x === "rio" || x === "rj") x = "rio de janeiro";
+    if (x.length >= 3) out.add(x);
+  }
+  return [...out].slice(0, 12);
+}
+export const nomeEmpresa = (x: string | null | undefined) => String(x || "").trim().toLowerCase().replace(/(^|[\s.\/-])(\S)/g, (_, a, b) => a + b.toUpperCase()).replace(/\b(Da|De|Do|Das|Dos|E)\b/g, (m) => m.toLowerCase()).replace(/\b(Ltda|Eireli|Spe|S\/a|S\.a\.?|Sa|Me|Epp)\b\.?/gi, (m) => m.toUpperCase());
 /** Estimativa de entrega pelo tamanho: perto de 8 meses mais 1,2 mês por pavimento, entre 1 ano e 3 anos e meio. É só uma estimativa. */
 export function entregaEstimada(o: ObraPub, hoje: string): string {
-  const base = o.inicio || (o.alvara_em ? somaMeses(o.alvara_em, 4) : hoje), meses = Math.max(12, Math.min(42, Math.round(8 + 1.2 * (o.pavimentos || 1))));
+  const base = o.inicio || (o.alvara_em ? somaMeses(o.alvara_em, 4) : hoje), meses = Math.max(12, Math.min(42, Math.round(o.pavimentos ? 8 + 1.2 * o.pavimentos : 10 + (+(o.area || 0)) / 1500)));
   const e = somaMeses(base, meses);
   return e < hoje ? somaMeses(hoje, 3) : e;
 }
@@ -606,7 +619,8 @@ export function enderCurto(e: string | null | undefined): string {
 export function linhaObraPub(o: ObraPub, i: number, hoje: string, meses?: number | null): string {
   const tam = [o.pavimentos ? `${o.pavimentos} ${o.pavimentos === 1 ? "pavimento" : "pavimentos"}${o.pavimentos > 45 ? " (soma dos blocos)" : ""}` : "", (o.unid_res || 0) + (o.unid_nres || 0) ? `${(o.unid_res || 0) + (o.unid_nres || 0)} unidades` : "", o.area ? `${n0(+o.area)} m²` : ""].filter(Boolean).join(", ");
   const fase = o.inicio ? `obra iniciada em ${br(o.inicio)}` : o.alvara_em ? `alvará de ${br(o.alvara_em)}, ainda sem início comunicado` : "alvará em vigor";
+  const onde = [o.bairro, o.cidade && o.cidade !== "Belo Horizonte" ? o.cidade : ""].filter(Boolean).join(", "), quem = o.empresa ? `\n   Responsável: ${nomeEmpresa(o.empresa)}` : "";
   const ent = entregaEstimada(o, hoje), compra = somaMeses(ent, -(meses || 6));
   const mapa = o.lat && o.lng ? `\n   Mapa: https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lng}` : "";
-  return `${i + 1}. *${enderCurto(o.ender) || "Endereço não informado"}*${o.bairro ? " · " + o.bairro : ""}\n   ${tam}${o.uso ? " · " + o.uso.toLowerCase() : ""}\n   ${fase.replace(/^./, (x) => x.toUpperCase())}. Compra de acabamento estimada perto de ${mesAno(compra < hoje ? hoje : compra)}.${mapa}`;
+  return `${i + 1}. *${enderCurto(o.ender) || "Endereço não informado"}*${onde ? " · " + onde : ""}${quem}\n   ${tam}${o.uso ? " · " + o.uso.toLowerCase() : ""}\n   ${fase.replace(/^./, (x) => x.toUpperCase())}. Compra de acabamento estimada perto de ${mesAno(compra < hoje ? hoje : compra)}.${mapa}`;
 }
