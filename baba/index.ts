@@ -884,6 +884,131 @@ async function preco(p: Perfil, pergunta: string) {
   return envia(p.telefone, t ? t.slice(0, 2000) + "\n\n(Conferido na tabela que você me mandou. Confirme antes de fechar.)" : "Não consegui ler a tabela agora. Tenta de novo daqui a pouco.");
 }
 
+// ---------- obras licenciadas pela prefeitura (dados abertos), atualizadas sozinhas
+const PBH = "https://ckan.pbh.gov.br/api/3/action/", CID_PBH = "Belo Horizonte";
+async function ckan(caminho: string): Promise<any | null> {
+  try {
+    const r = await fetch(PBH + caminho, { headers: { "user-agent": "BabaDeVendas/1.0 (leitura mensal de dados abertos)", accept: "application/json" } });
+    if (!r.ok) { console.error("ckan", r.status, caminho.slice(0, 80)); return null; }
+    const j = await r.json(); return j?.success ? j.result : null;
+  } catch (e) { console.error("ckan erro", e); return null; }
+}
+const dataIso = (x: unknown): string | null => { const m = String(x || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[1]}-${m[2]}-${m[3]}` : null; };
+async function importaBairrosPBH(): Promise<number> {
+  const pk = await ckan("package_show?id=bairro-popular");
+  const rec = (pk?.resources || []).filter((r: any) => r.datastore_active).sort((a: any, b: any) => String(b.created).localeCompare(String(a.created)))[0];
+  if (!rec) return 0;
+  const res = await ckan(`datastore_search?resource_id=${rec.id}&limit=1000`);
+  const linhas = ((res?.records as any[]) || []).map((r) => {
+    const pts = L.contornoWkt(r.GEOMETRIA, 60), c = L.centroDe(pts);
+    return c && r.NOME ? { cidade: CID_PBH, chave: L.norm(String(r.NOME)), nome: String(r.NOME).trim(), lat: c.lat, lng: c.lng, forma: pts.map((q) => [q.lat, q.lng]) } : null;
+  }).filter(Boolean) as any[];
+  const unicos = [...new Map(linhas.map((x) => [x.chave, x])).values()];
+  for (let i = 0; i < unicos.length; i += 200) await db.from("bairros").upsert(unicos.slice(i, i + 200), { onConflict: "cidade,chave" });
+  return unicos.length;
+}
+/** Lê a base de projetos licenciados da Prefeitura de BH. Roda aos poucos (uma parte por chamada) e só refaz quando sai arquivo novo. */
+async function atualizaObrasPublicas(forca = false): Promise<Record<string, unknown>> {
+  const agora = Date.now(), hoje = L.hojeSP();
+  const { data: f0 } = await db.from("fontes_publicas").select("*").eq("fonte", "pbh").maybeSingle();
+  const f: any = f0 || { fonte: "pbh", pos: 0, linhas: 0 };
+  if (f.rodando_ate && new Date(f.rodando_ate).getTime() > agora) return { ocupado: true };
+  if (!forca && f.concluido_em && f.conferido_em && agora - new Date(f.conferido_em).getTime() < 12 * 3600e3) return { em_dia: true, recurso: f.recurso_nome };
+  await db.from("fontes_publicas").upsert({ fonte: "pbh", rodando_ate: new Date(agora + 100e3).toISOString() }, { onConflict: "fonte" });
+  const solta = (mais: Record<string, unknown>) => db.from("fontes_publicas").update({ rodando_ate: null, ...mais }).eq("fonte", "pbh");
+  const pk = await ckan("package_show?id=projeto-edificacao-licenciado");
+  const rec = (pk?.resources || []).filter((r: any) => r.datastore_active).sort((a: any, b: any) => String(b.created).localeCompare(String(a.created)))[0];
+  if (!rec) { await solta({ erro: "não consegui ler a lista de arquivos em " + hoje }); return { erro: "sem recurso" }; }
+  if (f.recurso === rec.id && f.concluido_em && !forca) { await solta({ conferido_em: new Date().toISOString(), erro: null }); return { em_dia: true, recurso: rec.name }; }
+  if (f.recurso !== rec.id || forca) { f.recurso = rec.id; f.pos = 0; f.linhas = 0; f.concluido_em = null; }
+  const { count: nb } = await db.from("bairros").select("chave", { count: "exact", head: true }).eq("cidade", CID_PBH);
+  if (!nb) await importaBairrosPBH();
+  const { data: bs } = await db.from("bairros").select("nome,lat,lng,forma").eq("cidade", CID_PBH).limit(2000);
+  const bairros = (bs as L.Bairro[]) ?? [], ordem = encodeURIComponent("DT_VALIDADE_ULTIMO_ALVARA desc nulls last, _id asc"), fim = agora + 50e3;
+  let acabou = false, erro: string | null = null;
+  while (Date.now() < fim && !acabou) {
+    const res = await ckan(`datastore_search?resource_id=${rec.id}&limit=500&offset=${f.pos}&sort=${ordem}`);
+    if (!res) { erro = "a prefeitura não respondeu na posição " + f.pos; break; }
+    const recs = (res.records as any[]) || [], lote = new Map<string, any>();
+    if (!recs.length) { acabou = true; break; }
+    for (const r of recs) {
+      const val = dataIso(r.DT_VALIDADE_ULTIMO_ALVARA);
+      if (!val || val < hoje) { acabou = true; break; } // daqui para trás, só alvará vencido ou sem data
+      const area = +r.AREA_CONSTRUIDA || 0, pav = Math.round(+r.QTDE_PAVIMENTOS || 0), ur = Math.round(+r.QTD_UND_RESIDENCIAL || 0), un = Math.round(+r.QTD_UND_NAO_RESIDENCIAL || 0);
+      if (!r.ID_PROJETO_EDIFICACOES || !(area >= 300 || pav >= 4 || ur + un >= 4)) continue; // casa pequena não interessa
+      const c = L.centroDe(L.contornoWkt(r.GEOMETRIA, 40));
+      lote.set(String(r.ID_PROJETO_EDIFICACOES), {
+        fonte: "pbh", id_fonte: String(r.ID_PROJETO_EDIFICACOES), cidade: CID_PBH, uf: "MG", ender: r.ENDERECO ? String(r.ENDERECO).slice(0, 300) : null, bairro: c ? L.bairroDe(c, bairros) : null,
+        titulo: r.TITULO_PROJETO || null, uso: r.USO_GERAL || null, area, pavimentos: pav, unid_res: ur, unid_nres: un,
+        alvara_em: dataIso(r.DT_CONCESSAO_ULTIMO_ALVARA), validade: val, inicio: dataIso(r.DATA_COMUNICADO_INICIO_OBRA), baixa: dataIso(r.DATA_ULTIMA_BAIXA), lat: c?.lat ?? null, lng: c?.lng ?? null, atualizado_em: new Date().toISOString(),
+      });
+    }
+    if (lote.size) { const { error } = await db.from("obras_publicas").upsert([...lote.values()], { onConflict: "fonte,id_fonte" }); if (error) { erro = error.message; break; } }
+    f.pos += recs.length; f.linhas += lote.size;
+    await db.from("fontes_publicas").update({ recurso: f.recurso, recurso_nome: rec.name, pos: f.pos, linhas: f.linhas, concluido_em: null, rodando_ate: new Date(Date.now() + 100e3).toISOString() }).eq("fonte", "pbh");
+  }
+  await solta({ recurso: f.recurso, recurso_nome: rec.name, pos: f.pos, linhas: f.linhas, erro, ...(acabou ? { concluido_em: new Date().toISOString(), conferido_em: new Date().toISOString() } : {}) });
+  return { recurso: rec.name, pos: f.pos, guardadas: f.linhas, acabou, erro };
+}
+const ehBH = (p: { regiao?: string | null }) => /belo horizonte|\bbh\b|\bbelo hte\b/.test(L.norm(p.regiao || ""));
+const mesDoArquivo = (nome?: string | null) => { const m = String(nome || "").match(/^(\d{4})(\d{2})/); return m ? L.mesAno(`${m[1]}-${m[2]}-01`) : ""; };
+/** Obras licenciadas novas para o vendedor: lista oficial da prefeitura, sem as que ele já tem. */
+async function obrasOficiais(p: Perfil, hoje: string, op: { bairro?: string | null; desde?: string | null; pedido: boolean }): Promise<boolean> {
+  const { data: f } = await db.from("fontes_publicas").select("recurso_nome,concluido_em").eq("fonte", "pbh").maybeSingle();
+  if (!f?.concluido_em) { if (op.pedido) await envia(p.telefone, "Ainda estou lendo a base de obras da Prefeitura de BH. Me pergunte de novo daqui a alguns minutos."); return false; }
+  const desde = op.desde || L.somaDias(hoje, -60);
+  let q = db.from("obras_publicas").select("*").eq("cidade", CID_PBH).is("baixa", null).gte("validade", hoje).or(`inicio.gte.${desde},alvara_em.gte.${desde}`).order("area", { ascending: false }).limit(300);
+  let bairro: string | null = null;
+  if (op.bairro) {
+    const { data: b } = await db.from("bairros").select("nome,chave").eq("cidade", CID_PBH).ilike("chave", `%${L.norm(op.bairro).replace(/[%_]/g, "")}%`).limit(8);
+    const nomes = ((b as any[]) ?? []).sort((x, y) => x.chave.length - y.chave.length).map((x) => x.nome);
+    if (!nomes.length) { await envia(p.telefone, `Não achei o bairro _${op.bairro}_ na base da prefeitura. Me diga o nome de outro jeito, ou peça _obras novas em BH_ para ver a cidade toda.`); return false; }
+    bairro = nomes[0]; q = q.in("bairro", nomes.slice(0, 4));
+  }
+  const { data } = await q;
+  const { data: minhas } = await db.from("obras").select("origem").eq("dono", p.id).not("origem", "is", null).limit(3000);
+  const tenho = new Set(((minhas as any[]) ?? []).map((x) => x.origem));
+  const lista = ((data as L.ObraPub[]) ?? []).filter((o) => !tenho.has(o.fonte + ":" + o.id_fonte));
+  if (!lista.length) { if (op.pedido) await envia(p.telefone, `Não saiu obra nova${bairro ? " no " + bairro : ""} na base da prefeitura desde ${L.br(desde)} (fora as que já estão na sua lista). O arquivo é atualizado uma vez por mês.`); return false; }
+  const mostra = lista.slice(0, 6), iniciadas = lista.filter((o) => o.inicio && o.inicio >= desde).length;
+  p.conversa.aguarda = "obras_pub"; p.conversa.pub = mostra.map((o) => o.id_fonte); await salvaConversa(p);
+  await envia(p.telefone, `*Obras licenciadas${bairro ? " no " + bairro : " em Belo Horizonte"}*\n${op.pedido ? "" : "Saiu atualização da prefeitura. "}${lista.length} ${lista.length === 1 ? "obra" : "obras"} de porte com alvará ou início desde ${L.br(desde)}${iniciadas ? `, ${iniciadas} já com início comunicado` : ""}. ${lista.length > mostra.length ? "As maiores:" : ""}\n\n${mostra.map((o, i) => L.linhaObraPub(o, i, hoje, p.meses_compra)).join("\n")}\n\nFonte: Prefeitura de Belo Horizonte, dados abertos (arquivo de ${mesDoArquivo(f.recurso_nome)}). A prefeitura não informa a construtora: dá para ver na placa da obra, ou eu procuro na internet depois.\n\nQuer alguma na sua lista? Responda os números (_1 e 3_), *todas* ou *nenhuma*.`.slice(0, 3900));
+  return true;
+}
+async function guardaObrasPub(p: Perfil, ids: string[], hoje: string) {
+  const { data } = await db.from("obras_publicas").select("*").eq("fonte", "pbh").in("id_fonte", ids);
+  const quando = dia(p, L.somaDias(hoje, 1)); let n = 0; const nomes: string[] = [];
+  for (const o of (data as L.ObraPub[]) ?? []) {
+    const rua = L.enderCurto(o.ender) || "sem endereço", ent = L.entregaEstimada(o, hoje), un = (o.unid_res || 0) + (o.unid_nres || 0);
+    const obs = `Obra licenciada pela Prefeitura de BH (projeto ${o.id_fonte}). ${o.pavimentos || "?"} pavimentos, ${un} unidades, ${Math.round(+(o.area || 0))} m², uso ${String(o.uso || "").toLowerCase()}. ${o.inicio ? "Início comunicado em " + L.br(o.inicio) : "Alvará de " + (o.alvara_em ? L.br(o.alvara_em) : "?") + ", sem início comunicado"}. Entrega estimada pela Babá pelo tamanho (não é dado oficial). Construtora ainda não identificada.`;
+    const { data: nova, error } = await db.from("obras").insert({ dono: p.id, emp: ("Obra " + rua).slice(0, 120), ender: o.ender ? L.enderCurto(o.ender) + ", Belo Horizonte" : null, bai: o.bairro || null, lat: o.lat, lng: o.lng, unidades: un || null, entrega: ent, st: "Prospecção", pri: hoje, n: 0, prox: quando, acao: "visita", acao_nota: "ver na placa quem é a construtora e quem compra acabamento", obs, origem: o.fonte + ":" + o.id_fonte, hist: [{ d: hoje, t: "Obra trazida da base de alvarás da Prefeitura de BH" }] }).select("id").single();
+    if (error || !nova) continue;
+    await registra(p.id, nova.id, "baba", "acao", "Cliente criado a partir da base pública de obras licenciadas (Prefeitura de BH), com o sim do vendedor");
+    n++; nomes.push(rua);
+  }
+  if (!n) return envia(p.telefone, "Não consegui guardar agora (pode ser que já estejam na sua lista). Tente de novo daqui a pouco.");
+  return envia(p.telefone, `Guardei ${n} ${n === 1 ? "obra" : "obras"} na sua lista: ${nomes.join("; ")}.\nPróximo passo de ${n === 1 ? "cada uma" : "todas"}: visita ${L.dataFalada(quando, hoje)}, para ver na placa quem é a construtora e quem compra acabamento. Elas já entram na sua rota.\n\nSe quiser, eu procuro a construtora na internet: diga _busca os dados da ${("Obra " + nomes[0]).slice(0, 60)}_.`);
+}
+/** Aviso mensal: quando sai arquivo novo da prefeitura, cada vendedor de BH recebe as obras novas, de manhã, em dia de trabalho. */
+async function avisaObrasPublicas(agoraForcada?: string, so?: string) {
+  const { data: f } = await db.from("fontes_publicas").select("concluido_em").eq("fonte", "pbh").maybeSingle();
+  if (!f?.concluido_em) return 0;
+  const hoje = L.hojeSP(), agora = agoraForcada || L.horaSP(), [ah, am] = agora.split(":").map(Number), pronto = L.hojeSP(new Date(f.concluido_em));
+  let q = db.from("perfis").select("id,nome,telefone,telefone_chave,hora_manha,dias_trabalho,regiao,conversa,obras_pub_em,meses_compra").not("telefone", "is", null);
+  if (so) q = q.eq("telefone", so);
+  const { data } = await q; let n = 0;
+  for (const p of (data as any[]) ?? []) {
+    if (!so && /^55\d{2}90000000\d$/.test(p.telefone)) continue;
+    if (!ehBH(p) || (p.obras_pub_em && p.obras_pub_em >= pronto)) continue;
+    const dias = p.dias_trabalho || [1, 2, 3, 4, 5], [h, m] = String(p.hora_manha || "08:00").split(":").map(Number), min = ah * 60 + am - (h * 60 + m);
+    if (!dias.includes(L.diaSemana(hoje)) || min < 90 || min > 360) continue;
+    if (p.conversa?.aguarda) continue; // está no meio de outra conversa: fica para a próxima volta
+    await db.from("perfis").update({ obras_pub_em: hoje }).eq("id", p.id);
+    if (await obrasOficiais({ ...p, conversa: p.conversa || {} } as Perfil, hoje, { desde: p.obras_pub_em ? L.somaDias(p.obras_pub_em, -20) : null, pedido: false })) n++;
+  }
+  return n;
+}
+
 /** Os clientes mais quentes agora, com o motivo. */
 async function quentes(p: Perfil, hoje: string) {
   const { data } = await db.from("obras").select(CAMPOS).eq("dono", p.id).is("apagada_em", null).eq("pessoal", false).limit(2000);
@@ -924,7 +1049,7 @@ tipo:
 - "anotacao": contou algo sobre um cliente, cadastrou um cliente novo ou combinou quando voltar. É o caso mais comum.
 - "prospectar": pediu para você achar empresas, contatos ou clientes novos na internet ("me arruma 10 construtoras de BH", "preciso de clientes novos"). Ponha em "busca" o que procurar, com tipo de empresa e cidade (use o que ele vende e a região dele quando ele não disser), e em "quantos" o número pedido (padrão 10).
 - "decisores": pediu para descobrir com quem falar dentro de uma empresa: nomes, cargos, comprador, engenheiro, "quem decide", "procura no LinkedIn" ("quem compra na MRV?", "acha os contatos da Agmar no LinkedIn"). Ponha a empresa em "cliente" se ela está na lista; se não está, ponha o nome dela em "busca".
-- "obras_novas": quer saber de obras ou lançamentos novos na região ("que obra tá começando em BH?"). Ponha a região e o tipo em "busca".
+- "obras_novas": quer saber de obras ou lançamentos novos na região ("que obra tá começando em BH?", "quais obras novas saíram no Buritis?", "tem alvará novo na minha região?"). Ponha a região e o tipo em "busca" e, se ele citou um bairro, o nome do bairro em "bairro".
 - "preparar": quer se preparar para falar com uma empresa ou saber quem ela é ("me prepara pra falar com a MRV", "o que você sabe da Agmar?", "confere o CNPJ da Lage"). Empresa em "cliente" se está na lista, senão em "busca".
 - "mensagem": pediu para você escrever a mensagem para um cliente ("escreve pra mim", "o que eu mando pra ele?").
 - "objecao": contou uma objeção e quer saber o que responder ("ele disse que tá caro, o que eu falo?").
@@ -1189,6 +1314,7 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
         if (r.tipo === "perdas") return perdas(p);
         if (r.tipo === "radar") return radar(p, hoje, true);
         if (r.tipo === "preco") return preco(p, texto);
+        if (r.tipo === "obras_novas" && ehBH(p) && !/\b(internet|google|noticia|lancamento)/.test(L.norm(texto))) return obrasOficiais(p, hoje, { bairro: r.bairro ? String(r.bairro).slice(0, 60) : null, pedido: true });
         if (r.tipo === "obras_novas") return prospecta(p, String(r.busca || "lançamentos em " + (p.regiao || "sua região")).slice(0, 200), +r.quantos || 6, hoje, true);
       } else if (r.tipo === "contato" && (r.nome || r.telefone)) {
         const alvoId = idCli || (c.atual && !c.pausada ? c.atual : null) || (c.aguarda ? c.obra : null) || c.ultima;
@@ -1307,6 +1433,17 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
     }
     await salvaConversa(p);
     if (it === "nada" || /^(nenhuma|nao fiz|nao|nada)$/.test(n0)) return envia(p.telefone, "Sem problema. Amanhã a gente começa por elas. Descansa!");
+  }
+  // escolhendo obras da base da prefeitura
+  if (c.aguarda === "obras_pub" && Array.isArray(c.pub)) {
+    const ids: string[] = c.pub, nums = [...new Set((n0.match(/\b\d{1,2}\b/g) || []).map(Number))].filter((x) => x >= 1 && x <= ids.length);
+    const todas = /\b(todas|todos|tudo)\b/.test(n0), nenhuma = it === "nada" || /\b(nenhuma|nenhum|agora nao|depois)\b/.test(n0) || /^(nao|n)$/.test(n0);
+    if (todas || nenhuma || (nums.length && n0.length < 40)) {
+      delete c.aguarda; delete c.pub; await salvaConversa(p);
+      if (nenhuma && !todas) return envia(p.telefone, "Tudo bem. Quando quiser ver de novo, peça _obras novas em BH_ ou _obras novas no_ e o bairro.");
+      return guardaObrasPub(p, todas ? ids : nums.map((x) => ids[x - 1]), hoje);
+    }
+    delete c.aguarda; delete c.pub; await salvaConversa(p);
   }
   // um gestor pediu para acompanhar: o vendedor autoriza ou não
   if (c.aguarda === "autoriza_gestor" && p.pedido_gestor) {
@@ -1676,12 +1813,13 @@ Deno.serve(async (req: Request) => {
     const { data: ok } = await db.rpc("confere_segredo", { p: interno });
     if (!ok) return new Response("negado", { status: 403 });
     if (corpo.acao === "manha") {
-      if (corpo.so) return Response.json({ enviados: await manha(corpo.agora, corpo.so), tarde: await tarde(corpo.agora, corpo.so), noite: await noite(corpo.agora, corpo.so) });
+      if (corpo.so) return Response.json({ enviados: await manha(corpo.agora, corpo.so), tarde: await tarde(corpo.agora, corpo.so), noite: await noite(corpo.agora, corpo.so), obras: corpo.obras ? await avisaObrasPublicas(corpo.agora, corpo.so) : 0 });
       const res = { enviados: await manha(corpo.agora), tarde: await tarde(corpo.agora), noite: await noite(corpo.agora) };
-      const rd = radarSemanal(corpo.agora).catch((e) => console.error("erro no radar", e)), rt = (globalThis as any).EdgeRuntime;
+      const rd = radarSemanal(corpo.agora).catch((e) => console.error("erro no radar", e)).then(() => avisaObrasPublicas(corpo.agora)).catch((e) => console.error("erro no aviso de obras", e)), rt = (globalThis as any).EdgeRuntime;
       if (rt?.waitUntil) rt.waitUntil(rd); else await rd;
       return Response.json(res);
     }
+    if (corpo.acao === "obras_publicas") return Response.json(await atualizaObrasPublicas(!!corpo.forca));
     if (corpo.acao === "lembretes") return Response.json({ enviados: await disparaLembretes() });
     if (corpo.acao === "simular_zapi") { // ensaio com avisos no formato da Z-API
       let n = 0;

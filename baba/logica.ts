@@ -549,3 +549,64 @@ export function rot(st: string | null | undefined, etapas?: string[] | null): st
   const i = ETAPAS_PADRAO.indexOf(st || "Prospecção");
   return i >= 0 && Array.isArray(etapas) && etapas[i] ? etapas[i] : st || "Prospecção";
 }
+
+// ---------- obras licenciadas (dados abertos das prefeituras)
+/** Coordenada UTM (SIRGAS 2000, fuso 23 Sul, usado por Belo Horizonte) para latitude e longitude. */
+export function utmParaLatLng(x: number, y: number, fuso = 23, sul = true): Ponto {
+  const a = 6378137, f = 1 / 298.257222101, k0 = 0.9996, e2 = f * (2 - f), ep2 = e2 / (1 - e2);
+  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+  const M = (sul ? y - 10000000 : y) / k0, mu = M / (a * (1 - e2 / 4 - (3 * e2 * e2) / 64 - (5 * e2 * e2 * e2) / 256));
+  const p1 = mu + ((3 * e1) / 2 - (27 * e1 ** 3) / 32) * Math.sin(2 * mu) + ((21 * e1 * e1) / 16 - (55 * e1 ** 4) / 32) * Math.sin(4 * mu) + ((151 * e1 ** 3) / 96) * Math.sin(6 * mu) + ((1097 * e1 ** 4) / 512) * Math.sin(8 * mu);
+  const s = Math.sin(p1), c = Math.cos(p1), t = Math.tan(p1), N = a / Math.sqrt(1 - e2 * s * s), T = t * t, C = ep2 * c * c, R = (a * (1 - e2)) / Math.pow(1 - e2 * s * s, 1.5), D = (x - 500000) / (N * k0);
+  const lat = p1 - ((N * t) / R) * ((D * D) / 2 - ((5 + 3 * T + 10 * C - 4 * C * C - 9 * ep2) * D ** 4) / 24 + ((61 + 90 * T + 298 * C + 45 * T * T - 252 * ep2 - 3 * C * C) * D ** 6) / 720);
+  const lng = (D - ((1 + 2 * T + C) * D ** 3) / 6 + ((5 - 2 * C + 28 * T - 3 * C * C + 8 * ep2 + 24 * T * T) * D ** 5) / 120) / c;
+  return { lat: +((lat * 180) / Math.PI).toFixed(6), lng: +(fuso * 6 - 183 + (lng * 180) / Math.PI).toFixed(6) };
+}
+/** Pontos do primeiro contorno de um POLYGON/MULTIPOLYGON em texto (WKT), já em latitude e longitude. */
+export function contornoWkt(wkt: string | null | undefined, max = 400): Ponto[] {
+  const m = String(wkt || "").match(/\(\(+([^()]+)\)/);
+  if (!m) return [];
+  const pts = m[1].split(",").map((par) => par.trim().split(/\s+/).map(Number)).filter((v) => v.length >= 2 && isFinite(v[0]) && isFinite(v[1]));
+  const passo = Math.max(1, Math.ceil(pts.length / max));
+  return pts.filter((_, i) => i % passo === 0).map(([x, y]) => utmParaLatLng(x, y));
+}
+export function centroDe(pts: Ponto[]): Ponto | null {
+  if (!pts.length) return null;
+  return { lat: +(pts.reduce((s, p) => s + p.lat, 0) / pts.length).toFixed(6), lng: +(pts.reduce((s, p) => s + p.lng, 0) / pts.length).toFixed(6) };
+}
+export function dentro(p: Ponto, pol: number[][]): boolean {
+  let d = false;
+  for (let i = 0, j = pol.length - 1; i < pol.length; j = i++) {
+    const [yi, xi] = pol[i], [yj, xj] = pol[j];
+    if (yi > p.lat !== yj > p.lat && p.lng < ((xj - xi) * (p.lat - yi)) / (yj - yi) + xi) d = !d;
+  }
+  return d;
+}
+export type Bairro = { nome: string; lat: number; lng: number; forma?: number[][] | null };
+/** Bairro de um ponto: o polígono que o contém; se nenhum, o de centro mais perto (até 1,5 km). */
+export function bairroDe(p: Ponto, bairros: Bairro[]): string | null {
+  for (const b of bairros) if (b.forma && b.forma.length > 2 && dentro(p, b.forma)) return b.nome;
+  let melhor: string | null = null, dist = 1.5;
+  for (const b of bairros) { const d = km(p, b); if (d < dist) { dist = d; melhor = b.nome; } }
+  return melhor;
+}
+export type ObraPub = { fonte: string; id_fonte: string; cidade: string; ender?: string | null; bairro?: string | null; titulo?: string | null; uso?: string | null; area?: number | null; pavimentos?: number | null; unid_res?: number | null; unid_nres?: number | null; alvara_em?: string | null; validade?: string | null; inicio?: string | null; baixa?: string | null; lat?: number | null; lng?: number | null };
+/** Estimativa de entrega pelo tamanho: perto de 8 meses mais 1,2 mês por pavimento, entre 1 ano e 3 anos e meio. É só uma estimativa. */
+export function entregaEstimada(o: ObraPub, hoje: string): string {
+  const base = o.inicio || (o.alvara_em ? somaMeses(o.alvara_em, 4) : hoje), meses = Math.max(12, Math.min(42, Math.round(8 + 1.2 * (o.pavimentos || 1))));
+  const e = somaMeses(base, meses);
+  return e < hoje ? somaMeses(hoje, 3) : e;
+}
+const n0 = (x: number) => Math.round(x).toLocaleString("pt-BR");
+export function enderCurto(e: string | null | undefined): string {
+  const s = String(e || "").split(/,(?=\s*(RUA|AVE|ALA|PCA|ROD|TRV|BEC|EST|VIA)\b)/)[0].replace(/^AVE\b/i, "Av.").replace(/^PCA\b/i, "Praça").replace(/^ALA\b/i, "Alameda").replace(/^TRV\b/i, "Travessa").replace(/^ROD\b/i, "Rodovia");
+  const partes = s.split(",").map((x) => x.trim()).filter(Boolean), rua = (partes[0] || "").toLowerCase().replace(/(^|\s)(\S)/g, (_, a, b) => a + b.toUpperCase()).replace(/\b(Da|De|Do|Das|Dos|E)\b/g, (x) => x.toLowerCase());
+  return rua + (partes[1] ? ", " + partes[1] : "");
+}
+export function linhaObraPub(o: ObraPub, i: number, hoje: string, meses?: number | null): string {
+  const tam = [o.pavimentos ? `${o.pavimentos} ${o.pavimentos === 1 ? "pavimento" : "pavimentos"}` : "", (o.unid_res || 0) + (o.unid_nres || 0) ? `${(o.unid_res || 0) + (o.unid_nres || 0)} unidades` : "", o.area ? `${n0(+o.area)} m²` : ""].filter(Boolean).join(", ");
+  const fase = o.inicio ? `obra iniciada em ${br(o.inicio)}` : o.alvara_em ? `alvará de ${br(o.alvara_em)}, ainda sem início comunicado` : "alvará em vigor";
+  const ent = entregaEstimada(o, hoje), compra = somaMeses(ent, -(meses || 6));
+  const mapa = o.lat && o.lng ? `\n   Mapa: https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lng}` : "";
+  return `${i + 1}. *${enderCurto(o.ender) || "Endereço não informado"}*${o.bairro ? " · " + o.bairro : ""}\n   ${tam}${o.uso ? " · " + o.uso.toLowerCase() : ""}\n   ${fase.replace(/^./, (x) => x.toUpperCase())}. Compra de acabamento estimada perto de ${mesAno(compra < hoje ? hoje : compra)}.${mapa}`;
+}
