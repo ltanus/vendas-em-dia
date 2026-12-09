@@ -338,7 +338,7 @@ async function respondeAchado(p: Perfil, sim: boolean, hoje: string) {
 
 /** Encaixa as etapas ditas pelo vendedor nas cinco posições do funil. Sem IA, ou se não der, fica o padrão. */
 async function mapeiaEtapas(texto: string): Promise<string[] | null> {
-  const r = await claude(`Um vendedor descreveu as etapas da venda dele. O sistema tem cinco posições fixas, nesta ordem: 1 cliente ainda sem contato, 2 primeiro contato ou visita feita, 3 proposta ou orçamento enviado, 4 negociação, 5 cliente que comprou. Dê o nome que ELE usa para cada posição, com as palavras dele, curto (até 22 letras), com inicial maiúscula. Se ele não citou alguma posição, use o nome padrão dela (Prospecção, Contato feito, Proposta enviada, Em negociação, Cliente). Responda só com um JSON: {"etapas": [cinco nomes]}. ${TOM}`, [{ type: "text", text: texto.slice(0, 500) }], undefined, 200);
+  const r = await claude(`Um vendedor descreveu as etapas da venda dele. O sistema tem cinco posições fixas, nesta ordem: 1 cliente ainda sem contato, 2 primeiro contato ou visita feita, 3 proposta ou orçamento enviado, 4 negociação, 5 cliente que comprou. Dê o nome que ELE usa para cada posição, com as palavras dele, curto (até 22 letras), com inicial maiúscula. Se ele não citou alguma posição, use o nome padrão dela (Prospecção, Contato feito, Proposta enviada, Em negociação, Cliente). Responda só com um JSON: {"etapas": [cinco nomes]}. ${TOM}`, [{ type: "text", text: "Etapas ditas pelo vendedor: " + texto.slice(0, 500) }], undefined, 700);
   const e = Array.isArray(r?.etapas) ? r.etapas.map((x: unknown) => String(x || "").trim().slice(0, 24)) : [];
   return e.length === 5 && e.every((x: string) => x.length >= 2) ? e : null;
 }
@@ -634,11 +634,16 @@ async function anotacao(p: Perfil, texto: string, hoje: string, midia?: Midia | 
   const base = texto ? L.extraiAnotacao(texto) : { emp: "", cont: null, tel: null, bai: null };
   const semNome = !(ia?.emp || base.emp);
   const emp = String(ia?.emp || base.emp || `Cliente novo (${midia?.rotulo || "anotação"} de ${hoje.slice(8, 10)}/${hoje.slice(5, 7)})`).slice(0, 120);
-  const tel0 = ia?.tel || base.tel || null, pedida = texto ? L.achaData(texto, hoje) : null, data = pedida ? dia(p, pedida) : null;
-  const acao = data ? (L.achaAcao(texto) || (tel0 ? "mensagem" : "visita")) : null;
+  const tel0 = ia?.tel || base.tel || null, pedida = texto ? L.achaData(texto, hoje) : null;
+  let data = pedida ? dia(p, pedida) : null, acao = data ? (L.achaAcao(texto) || (tel0 ? "mensagem" : "visita")) : null, notaSug: string | null = null;
+  // já chegou contando o que fez (mandei proposta, estamos negociando, já visitei): entra na etapa certa e com o retorno marcado
+  const tn = L.norm(texto || ""), negou = /\bnao (visitei|liguei|falei|conversei|mandei|enviei)\b/.test(tn);
+  const feita0 = negou ? null : L.mandouProposta(texto || "") ? "proposta" : /\b(levei|deixei|entreguei)\b.{0,20}\bamostra/.test(tn) ? "amostra" : /\b(visitei|estive la|ja fui|passei la)\b/.test(tn) ? "visita" : /\bliguei\b/.test(tn) ? "ligar" : /\b(falei com|conversei)\b/.test(tn) ? "mensagem" : null;
+  const st0 = feita0 === "proposta" ? "Proposta enviada" : !negou && /\bnegocia(ndo|cao|mos)\b/.test(tn) ? "Em negociação" : feita0 ? "Contato feito" : "Prospecção";
+  if (st0 !== "Prospecção" && (!pedida || pedida === hoje)) { const sp = L.sugerePasso(feita0 || "mensagem", st0, hoje, !!tel0, p.combinados); data = dia(p, sp.data); acao = sp.acao; notaSug = sp.nota; }
   const nova = {
     dono: p.id, emp, ...L.sincroniza(ia?.cont || base.cont || tel0 ? [{ nome: String(ia?.cont || base.cont || ""), tel: tel0 }] : []), bai: ia?.bai || base.bai || null, ender: ia?.ender || null, fase: texto ? L.achaFase(texto) : null,
-    obs: texto ? texto.slice(0, 1000) : null, st: "Prospecção", pri: hoje, ult: hoje, n: 1, prox: data, acao, acao_nota: data && texto ? L.notaDoTexto(texto.split(/[,;]/).slice(1).join(",")) : null,
+    obs: texto ? texto.slice(0, 1000) : null, st: st0, pri: hoje, ult: hoje, n: 1, prox: data, acao, acao_nota: notaSug || (data && texto ? L.notaDoTexto(texto.split(/[,;]/).slice(1).join(",")) : null),
     hist: [{ d: hoje, t: "Cliente criado pelo WhatsApp" + (texto ? ": " + texto.slice(0, 300) : " (" + (midia?.rotulo || "sem texto") + ")") }],
   };
   const { data: criada, error } = await db.from("obras").insert(nova).select("id").single();
@@ -651,7 +656,7 @@ async function anotacao(p: Perfil, texto: string, hoje: string, midia?: Midia | 
     c.aguarda = "nome"; c.obra = criada.id; await salvaConversa(p);
     return envia(p.telefone, `Guardei ${midia ? seu(midia.rotulo) : "a sua anotação"}. Só me diz uma coisa: qual o nome desse cliente ou dessa obra?`);
   }
-  if (data) { if (!tel0 && (acao === "ligar" || acao === "mensagem")) c.pedeTel = criada.id; await salvaConversa(p); await envia(p.telefone, `Guardei *${emp}*${det ? " (" + det + ")" : ""}.\nCombinado: ${L.ACOES[acao!].toLowerCase()} ${L.dataFalada(data, hoje)}. Eu te lembro.`); }
+  if (data) { if (!tel0 && (acao === "ligar" || acao === "mensagem")) c.pedeTel = criada.id; await salvaConversa(p); await envia(p.telefone, `Guardei *${emp}*${det ? " (" + det + ")" : ""}${st0 !== "Prospecção" ? ", já em *" + L.rot(st0, p.etapas) + "*" : ""}.\n${notaSug ? "Próximo passo" : "Combinado"}: ${L.ACOES[acao!].toLowerCase()} ${L.dataFalada(data, hoje)}${notaSug && /^combinado seu/.test(notaSug) ? " (pelo " + notaSug + ")" : ""}. Eu te lembro.`); }
   else { c.aguarda = "proximo"; c.obra = criada.id; c.depoisAvanca = false; await salvaConversa(p); await envia(p.telefone, `Guardei *${emp}*${det ? " (" + det + ")" : ""}.\n${QUANDO}`); }
   if (c.primeiro) { delete c.primeiro; await salvaConversa(p); await envia(p.telefone, "É assim mesmo. Cada cliente que você me contar eu guardo e te lembro na hora certa. Pode mandar os próximos, um por mensagem."); }
   return procuraNaInternet(p, criada.id);
@@ -1393,7 +1398,8 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
     if (it === "nada" || it === "cancelar") { await registra(p.id, o.id, "baba", "acao", "Sem próximo passo, por decisão do vendedor"); await envia(p.telefone, `Tudo bem. *${o.emp}* fica guardado, sem data para voltar.`); return fecha(); }
     if (await aplicaProximoPasso(p, o, texto, hoje)) return fecha();
     if (it === "pausa") { c.pausada = true; delete c.aguarda; delete c.obra; if (seguir) c.i = (c.i || 0) + 1; delete c.atual; delete c.depoisAvanca; await salvaConversa(p); return envia(p.telefone, "Parei aqui. Quando quiser voltar, diga *continuar*."); }
-    if (!it) { await anotaEm(p, o, texto, hoje, null, guardado); return envia(p.telefone, "Anotei isso também. Só não entendi *quando* você volta nele. Pode ser _7 dias_, _sexta_, _15/01_, _6 meses_. Ou *nada*."); }
+    const ex = L.extraiAnotacao(texto), outro = !!ex.emp && ex.emp.length < texto.length - 5 && !L.norm(texto).includes(L.norm(o.emp || "###")) && (!!ex.tel || /\b(falo com|bairro|contato e|responsavel)\b/.test(L.norm(texto)) || /^(construtora|incorporadora|obra|edificio|residencial|condominio|engenharia)\b/.test(L.norm(ex.emp)));
+    if (!it && !outro) { await anotaEm(p, o, texto, hoje, null, guardado); return envia(p.telefone, "Anotei isso também. Só não entendi *quando* você volta nele. Pode ser _7 dias_, _sexta_, _15/01_, _6 meses_. Ou *nada*."); }
     delete c.aguarda; delete c.obra; delete c.depoisAvanca; delete c.sug; // mudou de assunto: segue para o comando
     if (seguir) { c.i = (c.i || 0) + 1; delete c.atual; }
   }
