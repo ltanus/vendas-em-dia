@@ -693,14 +693,17 @@ async function textoPainel(id: string, primeira = false): Promise<string | null>
 }
 // A Babá apresenta as coisas aos poucos, conforme a pessoa conversa: primeiro o painel, depois as obras.
 const PAINEL_APOS = 8, OBRAS_APOS = 15;
-async function conversou(tel: string): Promise<number> {
-  const { count } = await db.from("wa_mensagens").select("id", { count: "exact", head: true }).eq("telefone", tel).eq("direcao", "entrada");
+/** Quantas mensagens a pessoa já mandou depois do cadastro (as respostas do cadastro não contam). */
+async function conversou(tel: string, desde?: string | null): Promise<number> {
+  let q = db.from("wa_mensagens").select("id", { count: "exact", head: true }).eq("telefone", tel).eq("direcao", "entrada");
+  if (desde) q = q.gt("criado_em", desde);
+  const { count } = await q;
   return count || 0;
 }
 /** Depois de responder: se a pessoa já conversou o bastante e ainda não conhece o painel, apresenta (fora do meio de uma pergunta). */
 async function apresentaPainel(id: string, tel: string) {
-  const { data: p } = await db.from("perfis").select("painel_avisado,conversa").eq("id", id).maybeSingle();
-  if (!p || p.painel_avisado || (p.conversa as any)?.aguarda || (await conversou(tel)) < PAINEL_APOS) return;
+  const { data: p } = await db.from("perfis").select("painel_avisado,conversa,criado_em").eq("id", id).maybeSingle();
+  if (!p || p.painel_avisado || (p.conversa as any)?.aguarda || (await conversou(tel, p.criado_em)) < PAINEL_APOS) return;
   await db.from("perfis").update({ painel_avisado: L.hojeSP() }).eq("id", id);
   const tp = await textoPainel(id, true);
   if (tp) await envia(tel, "Agora que a gente já conversou um pouco, deixa eu te mostrar mais uma coisa.\n\n" + tp);
@@ -1054,7 +1057,7 @@ async function avisaObrasPublicas(agoraForcada?: string, so?: string) {
   const { data: fs } = await db.from("fontes_publicas").select("fonte,concluido_em").not("concluido_em", "is", null);
   const hoje = L.hojeSP(), agora = agoraForcada || L.horaSP(), [ah, am] = agora.split(":").map(Number);
   const quando = (k: string) => { const x = ((fs as any[]) ?? []).find((y) => y.fonte === k); return x ? L.hojeSP(new Date(x.concluido_em)) : null; };
-  let q = db.from("perfis").select("id,nome,telefone,telefone_chave,hora_manha,dias_trabalho,regiao,conversa,obras_pub_em,meses_compra,quer_obras,obras_perg_em,painel_avisado,ultima_msg_em").not("telefone", "is", null);
+  let q = db.from("perfis").select("id,nome,telefone,telefone_chave,hora_manha,dias_trabalho,regiao,conversa,obras_pub_em,meses_compra,quer_obras,obras_perg_em,painel_avisado,ultima_msg_em,criado_em").not("telefone", "is", null);
   if (so) q = q.eq("telefone", so);
   const { data } = await q; let n = 0;
   for (const p of (data as any[]) ?? []) {
@@ -1064,7 +1067,7 @@ async function avisaObrasPublicas(agoraForcada?: string, so?: string) {
     const parado = !p.ultima_msg_em || Date.now() - new Date(p.ultima_msg_em).getTime() > 90 * 60e3;
     if (p.conversa?.aguarda && !parado) continue; // está no meio de outra conversa: fica para a próxima volta
     const nome = String(p.nome || "").split(" ")[0], c = p.conversa || {};
-    const falas = await conversou(p.telefone);
+    const falas = await conversou(p.telefone, p.criado_em);
     if (!p.painel_avisado) { // ainda não conhece o painel: só depois de conversar um pouco
       if (falas < PAINEL_APOS) continue;
       await db.from("perfis").update({ painel_avisado: hoje }).eq("id", p.id);
