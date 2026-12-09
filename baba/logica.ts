@@ -142,7 +142,11 @@ export function notaDoTexto(texto: string): string | null {
   return limpa.length > 3 ? limpa.slice(0, 100) : null;
 }
 /** Próximo passo sugerido pelo que acabou de ser feito. */
-export function sugerePasso(feita: string, st: string | undefined, hoje: string, temTel: boolean): { acao: string; data: string; nota: string | null } {
+export type Combinado = { gatilho: string; acao?: string | null; dias: number; nota?: string | null; texto?: string | null };
+export const GATILHOS: Record<string, string> = { proposta: "depois de enviar proposta", amostra: "depois de levar amostra", visita: "depois de uma visita", ligar: "depois de uma ligação", mensagem: "depois de uma mensagem", cliente: "cliente que já comprou", sem_resposta: "quando o cliente não responde" };
+export function sugerePasso(feita: string, st: string | undefined, hoje: string, temTel: boolean, combinados?: Combinado[] | null): { acao: string; data: string; nota: string | null } {
+  const cb = (combinados || []).find((c) => c.gatilho === ((st || "").startsWith("Cliente") ? "cliente" : feita)) || (combinados || []).find((c) => c.gatilho === feita);
+  if (cb && cb.dias > 0) { const a = cb.acao && ACOES[cb.acao] ? cb.acao : temTel ? "mensagem" : "visita"; return { acao: !temTel && (a === "mensagem" || a === "ligar") ? "visita" : a, data: somaDias(hoje, cb.dias), nota: cb.nota || "combinado seu: " + (GATILHOS[cb.gatilho] || cb.gatilho) }; }
   if ((st || "").startsWith("Cliente")) return { acao: temTel ? "mensagem" : "visita", data: somaDias(hoje, 60), nota: "perguntar se tem obra nova" };
   if (feita === "proposta") return { acao: temTel ? "mensagem" : "visita", data: somaDias(hoje, 3), nota: "cobrar retorno da proposta" };
   if (feita === "amostra") return { acao: temTel ? "ligar" : "visita", data: somaDias(hoje, 5), nota: "saber o que acharam da amostra" };
@@ -246,8 +250,9 @@ export function linkZap(o: Obra, texto?: string | null): string | null {
 const PESO: Record<string, number> = { "Em negociação": 0, "Proposta enviada": 1, "Cliente": 2, "Contato feito": 3 };
 /** Negociação e proposta primeiro; depois, a mais atrasada. */
 export function ordenaTarefas<T extends Obra>(ts: T[], meses?: number | null, hoje?: string): T[] {
-  const peso = (o: T) => (hoje && !o.pessoal && janela(o, meses, hoje)?.estado === "aberta" ? -1 : o.pessoal ? 4 : PESO[o.st || ""] ?? 5);
-  return [...ts].sort((a, b) => peso(a) - peso(b) || String(a.prox || "").localeCompare(String(b.prox || "")));
+  if (!hoje) return [...ts].sort((a, b) => (PESO[a.st || ""] ?? 5) - (PESO[b.st || ""] ?? 5) || String(a.prox || "").localeCompare(String(b.prox || "")));
+  const pts = (o: T) => (o.pessoal ? 20 : temperatura(o, meses, hoje).pontos);
+  return [...ts].sort((a, b) => pts(b) - pts(a) || String(a.prox || "").localeCompare(String(b.prox || "")));
 }
 
 /** "12 tarefas: 5 mensagens, 4 ligações, 2 propostas e 1 visita (3 atrasadas)" */
@@ -515,4 +520,32 @@ export function conselho(n: { contatos: number; propostas: number; novos: number
   if (!n.novos && n.contatos < 5) return "Poucos contatos e nenhum cliente novo. Peça _me arruma 5 empresas_ que eu encho a sua lista.";
   if (!n.novos) return "Nenhum cliente novo na semana. Carteira que não cresce, encolhe: vale prospectar um pouco.";
   return "Ritmo bom. Continue aparecendo: quem está presente é lembrado na hora da compra.";
+}
+
+
+// ---------- temperatura do cliente: quente, morno ou frio, com o motivo
+export function temperatura(o: Obra, meses: number | null | undefined, hoje: string): { t: "quente" | "morno" | "frio"; pontos: number; motivo: string } {
+  let p = 0; const m: string[] = [];
+  const st = o.st || "Prospecção";
+  if (st === "Em negociação") { p += 40; m.push("em negociação"); } else if (st === "Proposta enviada") { p += 35; m.push("proposta enviada"); }
+  else if (st.startsWith("Cliente")) { p += 22; m.push("já comprou de você"); } else if (st === "Contato feito") { p += 15; m.push("contato feito"); } else p += 5;
+  const j = janela(o, meses, hoje);
+  if (j?.estado === "aberta") { p += 30; m.push("janela de compra aberta"); } else if (j?.estado === "passou") { p -= 10; m.push("a compra já deve ter passado"); }
+  else if (j?.estado === "longe" && j.compra && difDias(j.compra, hoje) <= 120) { p += 10; m.push("compra se aproximando"); }
+  if (o.ult) { const d = difDias(hoje, o.ult); if (d <= 7) { p += 15; m.push("contato recente"); } else if (d <= 30) p += 8; else if (d > 180) { p -= 12; m.push(`${d} dias sem contato`); } else if (d > 60) { p -= 5; m.push(`${d} dias sem contato`); } }
+  else p -= 5;
+  if ((o.potencial || 0) >= 5000 || (o.unidades || 0) >= 80) { p += 10; m.push("obra grande"); }
+  if (o.tentativas) { p -= 8 * o.tentativas; m.push(`${o.tentativas} ${o.tentativas === 1 ? "tentativa" : "tentativas"} sem resposta`); }
+  if (o.adiamentos) p -= 3 * o.adiamentos;
+  if (!o.tel) p -= 4;
+  const t = p >= 50 ? "quente" : p >= 25 ? "morno" : "frio";
+  return { t, pontos: p, motivo: m.slice(0, 3).join(", ") || "pouca informação ainda" };
+}
+
+// ---------- funil com os nomes do vendedor
+export const ETAPAS_PADRAO = ["Prospecção", "Contato feito", "Proposta enviada", "Em negociação", "Cliente"];
+/** Nome que o vendedor dá à etapa (ou o padrão). */
+export function rot(st: string | null | undefined, etapas?: string[] | null): string {
+  const i = ETAPAS_PADRAO.indexOf(st || "Prospecção");
+  return i >= 0 && Array.isArray(etapas) && etapas[i] ? etapas[i] : st || "Prospecção";
 }

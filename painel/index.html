@@ -157,6 +157,8 @@ details.grupo .linha{background:var(--bg)}
 .cts{display:flex;flex-direction:column;gap:8px}
 .ct-linha{display:grid;grid-template-columns:1.2fr 1fr 1fr auto;gap:6px;align-items:center}
 @media (max-width:560px){.ct-linha{grid-template-columns:1fr 1fr;padding-bottom:8px;border-bottom:1px solid var(--lin)}.ct-linha .ctN{grid-column:1/-1}}
+.temp{display:inline-block;font:700 12.5px var(--fd);padding:3px 8px;border-radius:99px;margin-left:6px;vertical-align:middle}
+.temp.quente{background:#ffc93c;color:#3a2a00}.temp.morno{background:var(--warn-soft);color:var(--warn)}
 .semtel{color:var(--warn);font-weight:600;font-size:14.5px;align-self:center}
 .resumo .feitas{color:var(--ac)}
 .marca{display:flex;gap:8px;align-items:center;font-size:15px;min-height:36px}
@@ -256,8 +258,8 @@ function sub(o){var p=[];if(o.cont)p.push(o.cont);if(o.bai)p.push(o.bai);return 
 function linha(o,acoes){
   var q=quando(o),parada=quente(o)&&haDias(o)>=30;
   return '<div class="linha '+q.c+'"><button type="button" class="linha-topo" data-abre="'+esc(o.id)+'">'+
-    '<span><span class="nome">'+esc(o.emp||"(sem nome)")+'</span><br><span class="sub">'+esc(sub(o))+'</span>'+(sub(o)?'<br>':'')+'<span class="sub ha'+(parada?' muito':'')+'">'+esc(haTxt(o))+'</span></span>'+
-    '<span class="quando '+q.c+'">'+(stNorm(o.st)!=="Prospecção"?'<span class="pill '+stClasse(o.st)+'">'+esc(stNorm(o.st))+'</span><br>':'')+esc(o.prox?curto(acaoDe(o))+" · "+q.t:"")+'</span></button>'+
+    '<span><span class="nome">'+esc(o.emp||"(sem nome)")+'</span>'+selo(o)+'<br><span class="sub">'+esc(sub(o))+'</span>'+(sub(o)?'<br>':'')+'<span class="sub ha'+(parada?' muito':'')+'">'+esc(haTxt(o))+'</span></span>'+
+    '<span class="quando '+q.c+'">'+(stNorm(o.st)!=="Prospecção"?'<span class="pill '+stClasse(o.st)+'">'+esc(rot(o.st))+'</span><br>':'')+esc(o.prox?curto(acaoDe(o))+" · "+q.t:"")+'</span></button>'+
     (acoes?'<div class="acoes so-edita">'+acoes+'</div>':'')+'</div>';
 }
 function btsPasso(id){
@@ -304,7 +306,7 @@ function tarefa(o){
   if(o.tentativas)det.push(o.tentativas+(o.tentativas===1?" tentativa":" tentativas")+" sem resposta");
   if(o.adiamentos)det.push("já adiada "+o.adiamentos+(o.adiamentos===1?" vez":" vezes"));
   return '<div class="tarefa '+q.c+'"><div class="tarefa-topo"><span class="verbo v-'+k+'">'+esc(semTel(o)?"Pegar o contato":verbo(k))+'</span><span class="quando '+q.c+'">'+esc(q.c==="venc"?q.t:"para hoje")+'</span></div>'+
-    '<button type="button" class="quem" data-abre="'+esc(o.id)+'">'+esc(n||o.emp||"(sem nome)")+'</button>'+
+    '<button type="button" class="quem" data-abre="'+esc(o.id)+'">'+esc(n||o.emp||"(sem nome)")+'</button>'+selo(o)+
     '<div class="det">'+esc(det.join(" · "))+'</div>'+
     (o.acao_nota?'<div class="nota">'+esc(o.acao_nota)+'</div>':'')+
     (cr?'<div class="acoes">'+cr+'</div>':'')+
@@ -329,7 +331,7 @@ function lembHtml(){
 function telaHoje(){
   var h=hoje(),ativas=E.obras,comMinhas=E.obras.concat(E.minhas);
   var ord=function(a,b){return a.prox<b.prox?-1:a.prox>b.prox?1:0};
-  var pesoJ=function(o){if(o.pessoal)return 4;var j=janela(o);return j&&j.e==="aberta"?-1:peso(o)};
+  var pesoJ=function(o){return o.pessoal?-20:-temperatura(o).p};
   var venc=comMinhas.filter(function(o){return o.prox&&o.prox<=h}).sort(function(a,b){return pesoJ(a)-pesoJ(b)||ord(a,b)});
   var depois=comMinhas.filter(function(o){return o.prox&&o.prox>h}).sort(ord);
   var sem=ativas.filter(function(o){return !o.prox}).sort(function(a,b){return (quente(a)?0:1)-(quente(b)?0:1)||(telefones(a).length?0:1)-(telefones(b).length?0:1)||((a.ult||"")<(b.ult||"")?1:-1)});
@@ -374,7 +376,7 @@ function telaObras(){
     '<label class="campo busca">Buscar por nome, contato, telefone ou rua<input id="fBusca" type="search" value="'+esc(E.busca)+'" autocomplete="off"></label>'+
     '<div class="acoes busca"><button type="button" class="bt" id="btFiltros" aria-expanded="'+(E.filtros?"true":"false")+'">Filtros'+(nf?" ("+nf+")":"")+'</button><button type="button" class="bt pri so-edita" id="btNova">+ Novo cliente</button></div>'+
     (E.filtros?
-    '<label class="campo">Etapa<select id="fSt"><option value="">Todas</option>'+STATUS.map(function(s){return '<option'+(E.fSt===s[0]?' selected':'')+'>'+esc(s[0])+'</option>'}).join("")+'</select></label>'+
+    '<label class="campo">Etapa<select id="fSt"><option value="">Todas</option>'+STATUS.map(function(s){return '<option'+(E.fSt===s[0]?' selected':'')+' value="'+esc(s[0])+'">'+esc(rot(s[0]))+'</option>'}).join("")+'</select></label>'+
     '<label class="campo">Bairro<select id="fBai"><option value="">Todos</option>'+bairros().map(function(b){return '<option'+(E.fBai===b?' selected':'')+'>'+esc(b)+'</option>'}).join("")+'</select></label>'+
     '<label class="campo busca">Ordenar por<select id="fOrdem"><option value="nome"'+(E.ordem==="nome"?' selected':'')+'>Nome</option><option value="antigo"'+(E.ordem==="antigo"?' selected':'')+'>Mais tempo sem contato</option><option value="recente"'+(E.ordem==="recente"?' selected':'')+'>Contato mais recente</option></select></label>'+
     '<div class="checks"><label><input type="checkbox" id="fTel"'+(E.fTel?' checked':'')+'> Só com telefone</label><label><input type="checkbox" id="fConf"'+(E.fConf?' checked':'')+'> Só com dado a conferir</label></div>':'')+'</div>'+
@@ -389,20 +391,20 @@ function listaObrasHtml(l){
 function cartao(o,i){
   var q=quando(o),ant=ETAPAS[i-1],prox=ETAPAS[i+1],n=quem(o),parada=quente(o)&&haDias(o)>=30;
   return '<div class="cartao so-arrasta" draggable="true" data-card="'+esc(o.id)+'">'+
-    '<button type="button" class="nome" data-abre="'+esc(o.id)+'">'+esc(o.emp||"(sem nome)")+'</button>'+
+    '<button type="button" class="nome" data-abre="'+esc(o.id)+'">'+esc(o.emp||"(sem nome)")+'</button>'+selo(o)+
     (n||o.bai?'<span class="sub">'+esc([n,o.bai].filter(Boolean).join(" · "))+'</span>':'')+
     '<span class="passo '+(o.prox?(q.c==="venc"?"venc":""):"sem")+'">'+esc(o.prox?verbo(acaoDe(o))+" · "+q.t:"Parado, sem data para voltar")+'</span>'+
     '<span class="sub'+(parada?' ha muito':'')+'">'+esc(haTxt(o))+'</span>'+
-    '<div class="mover so-edita">'+(ant?'<button type="button" data-move="'+esc(o.id)+'" data-para="'+esc(ant[0])+'" title="Voltar para '+esc(ant[0])+'">← '+esc(ant[0])+'</button>':'')+
-      (prox?'<button type="button" data-move="'+esc(o.id)+'" data-para="'+esc(prox[0])+'" title="Avançar para '+esc(prox[0])+'">'+esc(prox[0])+' →</button>':'')+'</div></div>';
+    '<div class="mover so-edita">'+(ant?'<button type="button" data-move="'+esc(o.id)+'" data-para="'+esc(ant[0])+'" title="Voltar para '+esc(rot(ant[0]))+'">← '+esc(rot(ant[0]))+'</button>':'')+
+      (prox?'<button type="button" data-move="'+esc(o.id)+'" data-para="'+esc(prox[0])+'" title="Avançar para '+esc(rot(prox[0]))+'">'+esc(rot(prox[0]))+' →</button>':'')+'</div></div>';
 }
 function telaFunil(){
   var cols=ETAPAS.map(function(e){return E.obras.filter(function(o){return stNorm(o.st)===e[0]}).sort(function(a,b){
     var pa=a.prox||"9999",pb=b.prox||"9999";return pa<pb?-1:pa>pb?1:((a.ult||"")<(b.ult||"")?1:-1)})});
-  var out='<div class="etapas" role="group" aria-label="Etapas do funil">'+ETAPAS.map(function(e,i){return '<button type="button" class="c-'+e[1].slice(2)+'" data-vai="'+i+'" aria-pressed="'+(E.etapaSel===i)+'"><b class="num">'+cols[i].length+'</b>'+esc(e[0])+'</button>'}).join("")+'</div>';
+  var out='<div class="etapas" role="group" aria-label="Etapas do funil">'+ETAPAS.map(function(e,i){return '<button type="button" class="c-'+e[1].slice(2)+'" data-vai="'+i+'" aria-pressed="'+(E.etapaSel===i)+'"><b class="num">'+cols[i].length+'</b>'+esc(rot(e[0]))+'</button>'}).join("")+'</div>';
   out+='<div class="kanban" id="kanban">'+ETAPAS.map(function(e,i){
     var l=cols[i],lim=E.maisCol[e[0]]||20;
-    return '<section class="col c-'+e[1].slice(2)+(E.etapaSel===i?' sel':'')+'" data-col="'+esc(e[0])+'" id="col-'+i+'" aria-label="'+esc(e[0])+'"><div class="col-topo">'+esc(e[0])+'<span class="num">'+l.length+'</span></div><div class="col-corpo">'+
+    return '<section class="col c-'+e[1].slice(2)+(E.etapaSel===i?' sel':'')+'" data-col="'+esc(e[0])+'" id="col-'+i+'" aria-label="'+esc(rot(e[0]))+'"><div class="col-topo">'+esc(rot(e[0]))+'<span class="num">'+l.length+'</span></div><div class="col-corpo">'+
       (l.length?l.slice(0,lim).map(function(o){return cartao(o,i)}).join("")+(l.length>lim?'<button type="button" class="bt" data-maiscol="'+esc(e[0])+'">Mostrar mais 20 de '+(l.length-lim)+'</button>':''):'<div class="vazio" style="border:0;padding:10px 4px">Nenhum cliente nesta etapa.</div>')+'</div></section>';
   }).join("")+'</div>';
   return out;
@@ -453,6 +455,21 @@ function janela(o){
   if(df>=-45)return {e:"aberta",t:"Janela de compra aberta: entrega estimada em "+mesAno(o.entrega)+"."};
   return {e:"passou",t:"Pela entrega estimada ("+mesAno(o.entrega)+"), a compra já deve ter acontecido. Confirme na visita."};
 }
+var PADRAO=["Prospecção","Contato feito","Proposta enviada","Em negociação","Cliente"];
+function rot(st){var s=stNorm(st),i=PADRAO.indexOf(s),e=E.usuario&&E.usuario.etapas;return i>=0&&e&&e[i]?e[i]:s}
+function temperatura(o){
+  var p=0,m=[],st=stNorm(o.st),h=hoje();
+  if(st==="Em negociação"){p+=40;m.push("em negociação")}else if(st==="Proposta enviada"){p+=35;m.push("proposta enviada")}else if(st==="Cliente"){p+=22;m.push("já comprou de você")}else if(st==="Contato feito"){p+=15;m.push("contato feito")}else p+=5;
+  var j=janela(o);
+  if(j&&j.e==="aberta"){p+=30;m.push("janela de compra aberta")}else if(j&&j.e==="passou"){p-=10;m.push("a compra já deve ter passado")}
+  if(o.ult){var d=difDias(h,o.ult);if(d<=7){p+=15;m.push("contato recente")}else if(d<=30)p+=8;else if(d>180){p-=12;m.push(d+" dias sem contato")}else if(d>60){p-=5;m.push(d+" dias sem contato")}}else p-=5;
+  if((o.potencial||0)>=5000||(o.unidades||0)>=80){p+=10;m.push("obra grande")}
+  if(o.tentativas){p-=8*o.tentativas;m.push(o.tentativas+(o.tentativas===1?" tentativa":" tentativas")+" sem resposta")}
+  if(o.adiamentos)p-=3*o.adiamentos;
+  if(!telefones(o).length)p-=4;
+  return {t:p>=50?"quente":p>=25?"morno":"frio",p:p,m:m.slice(0,3).join(", ")||"pouca informação ainda"};
+}
+function selo(o){var t=temperatura(o);return t.t==="frio"?"":'<span class="temp '+t.t+'" title="'+esc(t.m)+'">'+t.t+'</span>'}
 var FASES=["Fundação","Estrutura","Alvenaria","Acabamento","Entregue"];
 function camposHtml(o,nova){
   return '<div class="grade">'+
@@ -462,7 +479,7 @@ function camposHtml(o,nova){
     '<label class="campo">Fase da obra<select id="fxFase"><option value="">Não sei</option>'+FASES.map(function(f){return '<option'+(o.fase===f?' selected':'')+'>'+f+'</option>'}).join("")+'</select></label>'+
     '<label class="campo">Previsão de entrega da obra<input id="fxEntrega" type="month" value="'+esc(o.entrega?String(o.entrega).slice(0,7):"")+'"></label>'+
     '<label class="campo">Unidades (apartamentos)<input id="fxUnid" type="number" min="0" inputmode="numeric" value="'+esc(o.unidades||"")+'"></label>'+
-    '<label class="campo">Etapa da venda<select id="fxSt">'+STATUS.map(function(s){return '<option'+(stNorm(o.st)===s[0]?' selected':'')+'>'+esc(s[0])+'</option>'}).join("")+'</select></label>'+
+    '<label class="campo">Etapa da venda<select id="fxSt">'+STATUS.map(function(s){return '<option'+(stNorm(o.st)===s[0]?' selected':'')+' value="'+esc(s[0])+'">'+esc(rot(s[0]))+'</option>'}).join("")+'</select></label>'+
     '<label class="campo">E-mail ou site<input id="fxMail" value="'+esc(o.mail||"")+'"></label>'+
     '<label class="campo larga">Endereço ou referência<input id="fxEnd" value="'+esc(o.ender||"")+'"></label>'+
     '<label class="campo larga">Observações<textarea id="fxObs" rows="3">'+esc(o.obs||"")+'</textarea></label></div>'+
@@ -488,7 +505,8 @@ function fichaHtml(o){
   var nova=!o.id,q=quando(o);
   var h='<div class="folha-topo"><h2 id="folhaTitulo">'+esc(nova?"Novo cliente":(o.emp||"(sem nome)"))+'</h2><button type="button" class="bt" data-fecha>Fechar</button></div>';
   if(nova)return h+'<div class="bloco"><h3>Dados</h3>'+camposHtml(o,true)+'</div>';
-  h+='<div style="margin-top:-8px;color:var(--mut)"><span class="pill '+stClasse(o.st)+'">'+esc(stNorm(o.st))+'</span> <b class="'+(quente(o)&&haDias(o)>=30?'quando hoje':'')+'" style="font-size:15px;margin-left:4px">'+esc(haTxt(o))+'</b>'+(o.ult?' · '+esc(br(o.ult)):'')+'</div>';
+  h+='<div style="margin-top:-8px;color:var(--mut)"><span class="pill '+stClasse(o.st)+'">'+esc(rot(o.st))+'</span> <b class="'+(quente(o)&&haDias(o)>=30?'quando hoje':'')+'" style="font-size:15px;margin-left:4px">'+esc(haTxt(o))+'</b>'+(o.ult?' · '+esc(br(o.ult)):'')+'</div>';
+  var tpf=temperatura(o);h+='<div style="font-size:14.5px;color:var(--mut)">Cliente <b style="color:var(--ink)">'+tpf.t+'</b>: '+esc(tpf.m)+'.</div>';
   var jn=janela(o);
   if(jn)h+='<div class="aviso" style="margin:0;'+(jn.e==="aberta"?'':'background:var(--sup);color:var(--mut);border:1px solid var(--lin)')+'">'+esc(jn.t)+'</div>';
   var cr=contatoRapido(o);
@@ -526,8 +544,8 @@ function entra(user){
   var u=String(user.email||"").split("@")[0];
   E.usuario={id:user.id,email:user.email,nome:u.charAt(0).toUpperCase()+u.slice(1),padrao:false};
   document.body.classList.remove("fora");$("#btConta").textContent=E.usuario.nome;
-  sb.from("perfis").select("nome,senha_trocada,telefone,hora_manha,hora_noite,dias_trabalho,vende,regiao,meta_dia,meses_compra,partida,insistencia").eq("id",user.id).maybeSingle().then(function(r){
-    if(r.data){E.usuario.telefone=r.data.telefone||"";E.usuario.hora=String(r.data.hora_manha||"08:00").slice(0,5);E.usuario.noite=String(r.data.hora_noite||"18:00").slice(0,5);E.usuario.dias=r.data.dias_trabalho||[1,2,3,4,5];E.usuario.ins=r.data.insistencia||"normal";E.usuario.meses=r.data.meses_compra||6;E.usuario.partida=r.data.partida||null;E.usuario.vende=r.data.vende||"";E.usuario.regiao=r.data.regiao||"";E.usuario.meta=r.data.meta_dia||"";E.usuario.nome=r.data.nome||E.usuario.nome;E.usuario.padrao=!r.data.senha_trocada;$("#btConta").textContent=E.usuario.nome;if(E.usuario.padrao)avisoSenha()}
+  sb.from("perfis").select("nome,senha_trocada,telefone,hora_manha,hora_noite,dias_trabalho,vende,regiao,meta_dia,meses_compra,partida,insistencia,combinados,etapas,marca").eq("id",user.id).maybeSingle().then(function(r){
+    if(r.data){E.usuario.telefone=r.data.telefone||"";E.usuario.hora=String(r.data.hora_manha||"08:00").slice(0,5);E.usuario.noite=String(r.data.hora_noite||"18:00").slice(0,5);E.usuario.dias=r.data.dias_trabalho||[1,2,3,4,5];E.usuario.combinados=r.data.combinados||[];E.usuario.etapas=r.data.etapas||null;if(r.data.marca){var hs=document.querySelectorAll(".topo-l h1");if(hs[0])hs[0].textContent=r.data.marca}E.usuario.ins=r.data.insistencia||"normal";E.usuario.meses=r.data.meses_compra||6;E.usuario.partida=r.data.partida||null;E.usuario.vende=r.data.vende||"";E.usuario.regiao=r.data.regiao||"";E.usuario.meta=r.data.meta_dia||"";E.usuario.nome=r.data.nome||E.usuario.nome;E.usuario.padrao=!r.data.senha_trocada;$("#btConta").textContent=E.usuario.nome;if(E.usuario.padrao)avisoSenha()}
   });
   carrega();
 }
@@ -584,6 +602,8 @@ function contaHtml(){
     '<label class="campo">Meses antes da entrega em que o cliente compra<input id="ctMeses" type="number" min="1" max="36" inputmode="numeric" value="'+esc(u.meses||6)+'"></label>'+
     '<label class="campo">Meta de contatos por dia<input id="ctMeta" type="number" min="1" max="200" inputmode="numeric" value="'+esc(u.meta||"")+'" placeholder="10"></label></div>'+
     '<div style="color:var(--mut);font-size:14.5px">Ponto de partida da rota: '+esc(u.partida&&u.partida.rotulo?u.partida.rotulo:"ainda não definido")+'. Para definir ou mudar, peça a rota à Babá ou diga a ela: mudar ponto de partida.</div>'+
+    '<div style="font-size:14.5px"><b>Seus combinados com a Babá</b><br><span style="color:var(--mut)">'+((u.combinados||[]).length?(u.combinados||[]).map(function(c){return esc((GATILHOS[c.gatilho]||c.gatilho)+": "+(c.acao?verbo(c.acao).toLowerCase():"voltar")+" em "+c.dias+(c.dias===1?" dia":" dias"))}).join("<br>"):"Nenhum ainda. Diga a ela, por exemplo: sempre que eu mandar proposta, me cobra em 2 dias.")+'</span></div>'+
+    '<div style="font-size:14.5px"><b>Seu funil</b><br><span style="color:var(--mut)">'+esc((u.etapas||PADRAO).join(" > "))+'. Para mudar, diga à Babá como é a sua venda.</span></div>'+
     '<label class="campo">Quanto a Babá pode te cobrar<select id="ctIns"><option value="leve"'+(u.ins==="leve"?' selected':'')+'>Leve: só de manhã e no fim do dia</option><option value="normal"'+(!u.ins||u.ins==="normal"?' selected':'')+'>Normal: mais um toque à tarde, se sobrar tarefa</option><option value="firme"'+(u.ins==="firme"?' selected':'')+'>Firme: também pergunta do que ela sugeriu</option></select></label>'+
     '<div class="campo">Dias de trabalho<div class="checks" style="font-size:15px;color:var(--ink)">'+["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"].map(function(d,i){return '<label><input type="checkbox" class="ctDia" value="'+i+'"'+(dias.indexOf(i)>=0?' checked':'')+'> '+d+'</label>'}).join("")+'</div></div>'+
     '<div class="acoes"><button type="button" class="bt pri" data-salvatel>Salvar</button><span class="salvo" id="ctTelMsg" role="status"></span></div></div>'+
@@ -646,7 +666,10 @@ function desenha(){
 function ajusta(iso){var dias=(E.usuario&&E.usuario.dias)||[1,2,3,4,5],d=new Date(iso+"T12:00:00");for(var i=0;i<7&&dias.indexOf(d.getDay())<0;i++)d.setDate(d.getDate()+1);return iso_(d)}
 function iso_(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function emMeses(n){var d=new Date(),dia=d.getDate();d.setDate(1);d.setMonth(d.getMonth()+n);var ult=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();d.setDate(Math.min(dia,ult));return iso_(d)}
+var GATILHOS={proposta:"depois de enviar proposta",amostra:"depois de levar amostra",visita:"depois de uma visita",ligar:"depois de uma ligação",mensagem:"depois de uma mensagem",cliente:"cliente que já comprou",sem_resposta:"quando o cliente não responde"};
 function sugere(feita,st,temTel){
+  var cs=(E.usuario&&E.usuario.combinados)||[],g=stNorm(st)==="Cliente"?"cliente":feita,cb=cs.filter(function(c){return c.gatilho===g})[0]||cs.filter(function(c){return c.gatilho===feita})[0];
+  if(cb&&cb.dias>0){var a=cb.acao||(temTel?"mensagem":"visita");if(!temTel&&(a==="mensagem"||a==="ligar"))a="visita";return {acao:a,data:emDias(cb.dias),nota:cb.nota||"combinado seu: "+(GATILHOS[cb.gatilho]||cb.gatilho)}}
   if(stNorm(st)==="Cliente")return {acao:temTel?"mensagem":"visita",data:emDias(60),nota:"perguntar se tem obra nova"};
   if(feita==="proposta")return {acao:temTel?"mensagem":"visita",data:emDias(3),nota:"cobrar retorno da proposta"};
   if(feita==="amostra")return {acao:temTel?"ligar":"visita",data:emDias(5),nota:"saber o que acharam da amostra"};
