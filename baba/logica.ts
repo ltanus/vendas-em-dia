@@ -624,3 +624,11 @@ export function linhaObraPub(o: ObraPub, i: number, hoje: string, meses?: number
   const mapa = o.lat && o.lng ? `\n   Mapa: https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lng}` : "";
   return `${i + 1}. *${enderCurto(o.ender) || "Endereço não informado"}*${onde ? " · " + onde : ""}${quem}\n   ${tam}${o.uso ? " · " + o.uso.toLowerCase() : ""}\n   ${fase.replace(/^./, (x) => x.toUpperCase())}. Compra de acabamento estimada perto de ${mesAno(compra < hoje ? hoje : compra)}.${mapa}`;
 }
+
+/** Rua (sem o tipo, sem acento) e números de um endereço, para comparar a mesma obra em duas bases. */
+export function ruaNumeros(ender: string | null | undefined): { rua: string; nums: string[] } {
+  const prim = String(ender || "").split(/,(?=\s*(RUA|AVE|AVENIDA|ALA|ALAMEDA|PCA|PRACA|ROD|RODOVIA|TRV|TRAVESSA|BEC|EST|ESTRADA|VIA)\b)/i)[0];
+  const partes = prim.split(","), rua = norm(partes[0] || "").replace(/^(rua|ave|avenida|av|ala|alameda|pca|praca|rod|rodovia|trv|travessa|bec|beco|est|estrada|via)\b\.?/, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  const nums = ((partes.slice(1).join(",").match(/\b\d{1,5}\b/g) || []) as string[]).concat((partes[0].match(/\s(\d{1,5})\b/g) || []).map((x) => x.trim()));
+  return { rua, nums: [...new Set(nums)] };
+}

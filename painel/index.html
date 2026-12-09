@@ -676,16 +676,25 @@ function desenha(){
 }
 // ---------- mapa: clientes pela temperatura e obras licenciadas pela prefeitura
 var CORT={quente:"#d9480f",morno:"#f2a900",frio:"#6b8299"};
-function emBH(){return /belo horizonte|\bbh\b/.test(String((E.usuario&&E.usuario.regiao)||"").toLowerCase())}
+function cidadesDe(){
+  var out=[];String((E.usuario&&E.usuario.regiao)||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").split(/,|;|\/|\+|\be\b|\bou\b|\n/).forEach(function(x){
+    x=x.replace(/\b(grande|gde|regiao metropolitana de|regiao metropolitana|regiao de|regiao|rm|rmbh|metropolitana|cidade de|todo o|toda a|interior de|centro de)\b/g," ").replace(/[^a-z' -]/g," ").replace(/\s+/g," ").trim();
+    if(x==="bh"||x==="belo hte")x="belo horizonte";if(x==="sp")x="sao paulo";if(x==="rio"||x==="rj")x="rio de janeiro";
+    if(x.length>=3&&out.indexOf(x)<0)out.push(x);
+  });return out.slice(0,12);
+}
+function emBH(){return cidadesDe().indexOf("belo horizonte")>=0}
+function temPub(){return cidadesDe().length>0}
+function nomeEmp(x){return String(x||"").trim().toLowerCase().replace(/(^|[\s.\/-])(\S)/g,function(_,a,b){return a+b.toUpperCase()}).replace(/\b(Da|De|Do|Das|Dos|E)\b/g,function(m){return m.toLowerCase()}).replace(/\b(Ltda|Eireli|Spe|S\/a|Sa|Me|Epp)\b\.?/gi,function(m){return m.toUpperCase()})}
 function chaveB(x){return String(x||"").split(/[;\/]/)[0].replace(/\(.*?\)/g,"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim()}
 function guardaVista(){try{var c=E.mapa.getCenter();E.vista={c:[c.lat,c.lng],z:E.mapa.getZoom()}}catch(e){}}
 function telaMapa(){
   var f=E.fPub||"novas";
   return '<div class="mapa-topo"><label><input type="checkbox" id="mpCli"'+(E.semCli?'':' checked')+'> Meus clientes</label>'+
-    (emBH()?'<label>Obras licenciadas <select id="mpPub"><option value="novas"'+(f==="novas"?' selected':'')+'>Novas (últimos 3 meses)</option><option value="andamento"'+(f==="andamento"?' selected':'')+'>Em andamento</option><option value="todas"'+(f==="todas"?' selected':'')+'>Todas com alvará em vigor</option><option value="nao"'+(f==="nao"?' selected':'')+'>Não mostrar</option></select></label>':'')+
+    (temPub()?'<label>Obras registradas <select id="mpPub"><option value="novas"'+(f==="novas"?' selected':'')+'>Novas (últimos 3 meses)</option><option value="andamento"'+(f==="andamento"?' selected':'')+'>Em andamento</option><option value="todas"'+(f==="todas"?' selected':'')+'>Todas as ativas</option><option value="nao"'+(f==="nao"?' selected':'')+'>Não mostrar</option></select></label>':'')+
     '<span id="mpConta" style="color:var(--mut);font-size:14.5px"></span></div>'+
     '<div id="mapa" role="application" aria-label="Mapa de clientes e obras"></div>'+
-    '<div class="leg"><span><i style="background:'+CORT.quente+'"></i>Cliente quente</span><span><i style="background:'+CORT.morno+'"></i>Morno</span><span><i style="background:'+CORT.frio+'"></i>Frio</span>'+(emBH()?'<span><i class="pub"></i>Obra licenciada que ainda não está na sua lista</span>':'')+'</div>'+
+    '<div class="leg"><span><i style="background:'+CORT.quente+'"></i>Cliente quente</span><span><i style="background:'+CORT.morno+'"></i>Morno</span><span><i style="background:'+CORT.frio+'"></i>Frio</span>'+(temPub()?'<span><i class="pub"></i>Obra de base pública que ainda não está na sua lista</span>':'')+'</div>'+
     '<p id="mpNota" style="color:var(--mut);font-size:14px;margin:0"></p>';
 }
 function carregaLeaflet(depois){
@@ -698,9 +707,9 @@ function carregaLeaflet(depois){
 }
 function buscaMapa(){
   if(E.mapaPedido||!sb)return;E.mapaPedido=true;
-  if(!emBH()){E.bairros={};E.pub=[];return}
-  sb.from("bairros").select("chave,nome,lat,lng").eq("cidade","Belo Horizonte").limit(1000).then(function(r){E.bairros={};(r.data||[]).forEach(function(b){E.bairros[b.chave]=b});if(rota()==="mapa")montaMapa()},function(){E.bairros={}});
-  sb.from("obras_publicas").select("fonte,id_fonte,ender,bairro,uso,area,pavimentos,unid_res,unid_nres,alvara_em,inicio,lat,lng").is("baixa",null).gte("validade",hoje()).gte("area",800).not("lat","is",null).order("area",{ascending:false}).limit(1000).then(function(r){E.pub=r.data||[];if(rota()==="mapa")montaMapa()},function(){E.pub=[]});
+  if(!temPub()){E.bairros={};E.pub=[];return}
+  if(!emBH())E.bairros={};else sb.from("bairros").select("chave,nome,lat,lng").eq("cidade","Belo Horizonte").limit(1000).then(function(r){E.bairros={};(r.data||[]).forEach(function(b){E.bairros[b.chave]=b});if(rota()==="mapa")montaMapa()},function(){E.bairros={}});
+  sb.from("obras_publicas").select("fonte,id_fonte,cidade,cidade_chave,ender,bairro,uso,area,pavimentos,unid_res,unid_nres,alvara_em,inicio,lat,lng,empresa,cnpj").in("cidade_chave",cidadesDe()).is("baixa",null).gte("validade",hoje()).gte("area",800).not("lat","is",null).order("area",{ascending:false}).limit(1000).then(function(r){E.pub=(r.data||[]).filter(function(o){return o.cidade_chave==="belo horizonte"?o.fonte==="pbh":o.fonte==="cno"});if(rota()==="mapa")montaMapa()},function(){E.pub=[]});
   sb.from("fontes_publicas").select("recurso_nome").eq("fonte","pbh").maybeSingle().then(function(r){var m=String((r.data&&r.data.recurso_nome)||"").match(/^(\d{4})(\d{2})/);E.pubMes=m?MESES[+m[2]-1]+"/"+m[1]:"";if(rota()==="mapa")montaMapa()},function(){});
 }
 function lugarDe(o){
@@ -709,7 +718,7 @@ function lugarDe(o){
   var h=0,id=String(o.id);for(var i=0;i<id.length;i++)h=(h*31+id.charCodeAt(i))%100000;
   return {lat:b.lat+((h%100)-50)*0.00003,lng:b.lng+((Math.floor(h/100)%100)-50)*0.00003,aprox:true};
 }
-function entregaPub(o){var base=o.inicio||o.alvara_em||hoje(),d=new Date(base+"T12:00:00");d.setMonth(d.getMonth()+(o.inicio?0:4)+Math.max(12,Math.min(42,Math.round(8+1.2*(o.pavimentos||1)))));var e=iso_(d);return e<hoje()?emMeses(3):e}
+function entregaPub(o){var base=o.inicio||o.alvara_em||hoje(),d=new Date(base+"T12:00:00");d.setMonth(d.getMonth()+(o.inicio?0:4)+Math.max(12,Math.min(42,Math.round(o.pavimentos?8+1.2*o.pavimentos:10+(+o.area||0)/1500))));var e=iso_(d);return e<hoje()?emMeses(3):e}
 function ruaPub(e){var s=String(e||"").split(/,(?=\s*(?:RUA|AVE|ALA|PCA|ROD|TRV|BEC|EST|VIA)\b)/)[0].replace(/^AVE\b/i,"Av.").replace(/^PCA\b/i,"Praça"),p=s.split(",").map(function(x){return x.trim()}).filter(Boolean);var rua=(p[0]||"").toLowerCase().replace(/(^|\s)(\S)/g,function(_,a,b){return a+b.toUpperCase()}).replace(/\b(Da|De|Do|Das|Dos|E)\b/g,function(x){return x.toLowerCase()});return rua+(p[1]?", "+p[1]:"")}
 function montaMapa(){
   buscaMapa();
@@ -717,7 +726,7 @@ function montaMapa(){
     var el=$("#mapa");if(!el||rota()!=="mapa")return;
     if(E.mapa){guardaVista();E.mapa.remove();E.mapa=null}
     var Lf=window.L,m=Lf.map(el,{scrollWheelZoom:true}).setView(E.vista?E.vista.c:[-19.92,-43.94],E.vista?E.vista.z:12);E.mapa=m;
-    Lf.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'+(emBH()?' · Obras: PBH, dados abertos':'')}).addTo(m);
+    Lf.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'+(temPub()?' · Obras: PBH e Receita Federal, dados abertos':'')}).addTo(m);
     var pts=[],nCli=0,nAprox=0,semLugar=0,nPub=0,tenho={};
     E.obras.forEach(function(o){if(o.origem)tenho[o.origem]=1});
     var f=E.fPub||"novas",corte=emDias(-92);
@@ -727,7 +736,7 @@ function montaMapa(){
       if(f==="andamento"&&!o.inicio)return;
       var un=(o.unid_res||0)+(o.unid_nres||0),ent=entregaPub(o);
       Lf.circleMarker([o.lat,o.lng],{radius:Math.max(5,Math.min(13,4+Math.sqrt(+o.area||0)/22)),color:"#0e6b55",weight:2,fillColor:"#fff",fillOpacity:.9}).addTo(m)
-        .bindPopup('<div class="pop"><b>'+esc(ruaPub(o.ender)||"Endereço não informado")+'</b><br>'+esc(o.bairro||"")+'<br>'+esc([(o.pavimentos?o.pavimentos+" pavimentos":""),(un?un+" unidades":""),Math.round(+o.area||0).toLocaleString("pt-BR")+" m²"].filter(Boolean).join(", "))+'<br>'+esc(o.inicio?"Obra iniciada em "+br(o.inicio):"Alvará de "+br(o.alvara_em)+", sem início comunicado")+'<small>Entrega estimada pelo tamanho: '+esc(mesAno(ent))+'. A prefeitura não informa a construtora.</small><button type="button" class="bt pri" data-pub="'+esc(o.id_fonte)+'">Colocar na minha lista</button><a class="bt" style="display:block;text-align:center;text-decoration:none;margin-top:6px" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query='+o.lat+','+o.lng+'">Ver no Google Maps</a></div>');
+        .bindPopup('<div class="pop"><b>'+esc(ruaPub(o.ender)||"Endereço não informado")+'</b><br>'+esc([o.bairro,o.cidade_chave!=="belo horizonte"?o.cidade:""].filter(Boolean).join(", "))+(o.empresa?'<br>Responsável: '+esc(nomeEmp(o.empresa)):'')+'<br>'+esc([(o.pavimentos?o.pavimentos+" pavimentos":""),(un?un+" unidades":""),Math.round(+o.area||0).toLocaleString("pt-BR")+" m²"].filter(Boolean).join(", "))+'<br>'+esc(o.inicio?"Obra iniciada em "+br(o.inicio):"Alvará de "+br(o.alvara_em)+", sem início comunicado")+'<small>Entrega estimada pelo tamanho: '+esc(mesAno(ent))+'.'+(o.empresa?'':' A prefeitura não informa a construtora.')+'</small><button type="button" class="bt pri" data-pub="'+esc(o.fonte+":"+o.id_fonte)+'">Colocar na minha lista</button><a class="bt" style="display:block;text-align:center;text-decoration:none;margin-top:6px" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query='+o.lat+','+o.lng+'">Ver no Google Maps</a></div>');
       nPub++;
     });
     if(!E.semCli)E.obras.forEach(function(o){
@@ -736,20 +745,22 @@ function montaMapa(){
       Lf.circleMarker([g.lat,g.lng],{radius:t.t==="quente"?10:t.t==="morno"?8:7,color:"#fff",weight:2,fillColor:CORT[t.t],fillOpacity:.95}).addTo(m)
         .bindPopup('<div class="pop"><b>'+esc(o.emp||"(sem nome)")+'</b><br>Cliente '+t.t+': '+esc(t.m)+'<br>'+esc(rot(o.st))+(o.prox?' · '+esc(verbo(acaoDe(o)))+' '+esc(dataFalada(o.prox)):' · sem data marcada')+(g.aprox?'<small>Posição aproximada, pelo bairro ('+esc(String(o.bai||"").split(/[;\/]/)[0])+').</small>':'')+'<button type="button" class="bt pri" data-abre="'+esc(o.id)+'">Abrir ficha</button></div>');
     });
+    if(!pts.length&&f!=="nao")(E.pub||[]).slice(0,300).forEach(function(o){pts.push([o.lat,o.lng])});
     if(!E.vista&&pts.length){try{m.fitBounds(pts,{padding:[30,30],maxZoom:14})}catch(e){}}
     m.on('moveend',guardaVista);
-    var c=$("#mpConta");if(c)c.textContent=nCli+(nCli===1?" cliente":" clientes")+" no mapa"+(nPub?" · "+nPub+(nPub===1?" obra licenciada":" obras licenciadas"):"");
-    var n=$("#mpNota");if(n)n.textContent=[(nAprox?nAprox+" clientes estão no centro do bairro, porque não têm o ponto exato. Para marcar o ponto, mande a localização do cliente para a Babá.":""),(semLugar?semLugar+" clientes ficaram fora do mapa por falta de bairro ou endereço que eu reconheça.":""),(emBH()&&E.pubMes?"Obras licenciadas: arquivo de "+E.pubMes+" da Prefeitura de Belo Horizonte, atualizado todo mês. Aparecem as de 800 m² ou mais.":"")].filter(Boolean).join(" ");
+    var c=$("#mpConta");if(c)c.textContent=nCli+(nCli===1?" cliente":" clientes")+" no mapa"+(nPub?" · "+nPub+(nPub===1?" obra de base pública":" obras de base pública"):"");
+    var n=$("#mpNota");if(n)n.textContent=[(nAprox?nAprox+" clientes estão no centro do bairro, porque não têm o ponto exato. Para marcar o ponto, mande a localização do cliente para a Babá.":""),(semLugar?semLugar+" clientes ficaram fora do mapa por falta de bairro ou endereço que eu reconheça.":""),(temPub()?"Obras de base pública: "+(emBH()?"Prefeitura de Belo Horizonte"+(E.pubMes?" (arquivo de "+E.pubMes+")":"")+(cidadesDe().length>1?" e Receita Federal (CNO) nas outras cidades":""):"Receita Federal, Cadastro Nacional de Obras")+". Aparecem as de 800 m² ou mais que têm ponto no cadastro, até mil.":"")].filter(Boolean).join(" ");
   });
 }
-function poePub(id,bt){
-  var o=(E.pub||[]).filter(function(x){return x.id_fonte===id})[0];if(!o||!sb||E.ocupado)return;
-  var un=(o.unid_res||0)+(o.unid_nres||0),rua=ruaPub(o.ender)||"sem endereço",quando=ajusta(emDias(1));
+function poePub(chave,bt){
+  var o=(E.pub||[]).filter(function(x){return x.fonte+":"+x.id_fonte===chave})[0];if(!o||!sb||E.ocupado)return;
+  var un=(o.unid_res||0)+(o.unid_nres||0),rua=ruaPub(o.ender)||"sem endereço",quando=ajusta(emDias(1)),emp=o.empresa?nomeEmp(o.empresa):"",cno=o.fonte==="cno";
+  var de=cno?"Cadastro Nacional de Obras da Receita Federal (CNO "+o.id_fonte+")":"Prefeitura de BH (projeto "+o.id_fonte+")";
   E.ocupado=true;bt.disabled=true;bt.textContent="Guardando…";
-  sb.from("obras").insert({emp:("Obra "+rua).slice(0,120),ender:rua+", Belo Horizonte",bai:o.bairro||null,lat:o.lat,lng:o.lng,unidades:un||null,entrega:entregaPub(o),st:"Prospecção",pri:hoje(),n:0,prox:quando,acao:"visita",acao_nota:"ver na placa quem é a construtora e quem compra acabamento",origem:o.fonte+":"+o.id_fonte,obs:"Obra licenciada pela Prefeitura de BH (projeto "+o.id_fonte+"). "+(o.pavimentos||"?")+" pavimentos, "+un+" unidades, "+Math.round(+o.area||0)+" m². "+(o.inicio?"Início comunicado em "+br(o.inicio):"Alvará de "+br(o.alvara_em)+", sem início comunicado")+". Entrega estimada pelo tamanho (não é dado oficial). Construtora ainda não identificada.",hist:[{d:hoje(),t:"Obra trazida da base de alvarás da Prefeitura de BH"}]}).select().single().then(function(r){
+  sb.from("obras").insert({emp:(emp?emp+" · "+rua:"Obra "+rua).slice(0,120),ender:[rua,o.cidade||"Belo Horizonte"].join(", "),bai:o.bairro||null,lat:o.lat,lng:o.lng,unidades:un||null,entrega:entregaPub(o),st:"Prospecção",pri:hoje(),n:0,prox:quando,acao:"visita",acao_nota:emp?"descobrir quem compra acabamento na "+emp.slice(0,40):"ver na placa quem é a construtora e quem compra acabamento",origem:o.fonte+":"+o.id_fonte,obs:"Obra registrada em base pública: "+de+". "+[(o.pavimentos?o.pavimentos+" pavimentos":""),(un?un+" unidades":""),Math.round(+o.area||0)+" m²"].filter(Boolean).join(", ")+". "+(o.inicio?"Início em "+br(o.inicio):"Alvará de "+br(o.alvara_em)+", sem início comunicado")+". Entrega estimada pelo tamanho (não é dado oficial). "+(emp?"Responsável no cadastro: "+emp+(o.cnpj?" (CNPJ "+o.cnpj+")":"")+".":"Construtora ainda não identificada."),hist:[{d:hoje(),t:"Obra trazida de base pública ("+(cno?"Receita Federal":"Prefeitura de BH")+")"}]}).select().single().then(function(r){
     E.ocupado=false;
     if(r.error||!r.data){bt.disabled=false;bt.textContent="Não deu. Tentar de novo";return}
-    sb.from("eventos").insert({obra:r.data.id,origem:"painel",tipo:"acao",texto:"Cliente criado pelo mapa, a partir da base pública de obras licenciadas (Prefeitura de BH)"}).then(function(){},function(){});
+    sb.from("eventos").insert({obra:r.data.id,origem:"painel",tipo:"acao",texto:"Cliente criado pelo mapa, a partir de base pública de obras ("+de+")"}).then(function(){},function(){});
     aplica(r.data);if(rota()==="mapa")montaMapa();
   },function(){E.ocupado=false;bt.disabled=false;bt.textContent="Não deu. Tentar de novo"});
 }
