@@ -108,6 +108,22 @@ main{flex:1;padding:14px 16px 40px;display:flex;flex-direction:column;gap:18px}
 .linha.venc{border-left-color:var(--crit)}.linha.hoje{border-left-color:var(--warn)}.linha.ok{border-left-color:var(--ac)}
 .linha-topo{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;background:none;border:0;padding:0;text-align:left;width:100%}
 .linha-topo .nome{font:600 16px/1.25 var(--fd);overflow-wrap:anywhere}
+.lista.fina{gap:0;border:1px solid var(--lin);border-radius:10px;overflow:hidden;background:var(--sup)}
+.fina-l{display:grid;grid-template-columns:10px minmax(0,2.2fr) minmax(0,2fr) auto minmax(86px,auto);gap:10px;align-items:center;width:100%;min-height:40px;padding:7px 12px;background:none;border:0;border-bottom:1px solid var(--lin);text-align:left;font:inherit;color:inherit;cursor:pointer}
+.fina-l:last-child{border-bottom:0}.fina-l:hover{background:var(--bg)}
+.fina-l .pt{width:10px;height:10px;border-radius:50%}
+.fina-l .n{font:600 15px/1.2 var(--fd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fina-l .s{color:var(--mut);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fina-l .pill{font-size:12px;padding:2px 8px;white-space:nowrap}
+.fina-l .q{font-size:13.5px;text-align:right;white-space:nowrap;color:var(--mut)}
+.fina-l .q.venc{color:var(--crit);font-weight:600}.fina-l .q.hoje{color:var(--warn);font-weight:600}
+@media (max-width:640px){.fina-l{grid-template-columns:10px minmax(0,1fr) auto;gap:8px}.fina-l .s,.fina-l .pill{display:none}}
+.verbar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 12px;font-size:14.5px;color:var(--mut)}
+.seg{display:inline-flex;border:1px solid var(--lin);border-radius:10px;overflow:hidden;background:var(--sup)}
+.seg button{font:500 14.5px var(--fb);padding:8px 12px;min-height:38px;background:none;border:0;border-right:1px solid var(--lin);color:var(--ink);cursor:pointer}
+.seg button:last-child{border-right:0}.seg button[aria-pressed="true"]{background:var(--ac);color:#fff}
+.verbar select{font:inherit;padding:7px 10px;border-radius:10px;border:1px solid var(--lin);background:var(--sup);min-height:38px}
+.grupo-fino{margin:0 0 10px}.grupo-fino>summary{font:600 15px var(--fd);padding:8px 2px;cursor:pointer}.grupo-fino>summary .num{color:var(--mut);font-weight:500;margin-left:6px}
 .linha-topo .sub{color:var(--mut);font-size:14px;overflow-wrap:anywhere}
 .sub.ha{font-variant-numeric:tabular-nums}.sub.ha.muito{color:var(--warn);font-weight:600}
 .quando{font-size:13.5px;white-space:nowrap;color:var(--mut);text-align:right}
@@ -286,6 +302,27 @@ function linha(o,acoes){
     '<span class="quando '+q.c+'">'+(stNorm(o.st)!=="Prospecção"?'<span class="pill '+stClasse(o.st)+'">'+esc(rot(o.st))+'</span><br>':'')+esc(o.prox?curto(acaoDe(o))+" · "+q.t:"")+'</span></button>'+
     (acoes?'<div class="acoes so-edita">'+acoes+'</div>':'')+'</div>';
 }
+// ---------- jeitos de ver: linhas largas ou finas, agrupar, funil em colunas ou em linhas (fica guardado neste navegador)
+var VER={dens:"larga",funil:"colunas",agrupa:"nao"};
+try{var _v=JSON.parse(localStorage.getItem("baba_ver")||"{}");for(var _k in VER)if(typeof _v[_k]==="string")VER[_k]=_v[_k]}catch(e){}
+function guardaVer(){try{localStorage.setItem("baba_ver",JSON.stringify(VER))}catch(e){}}
+function seg(chave,ops,rotulo){return '<span class="seg" role="group" aria-label="'+esc(rotulo)+'">'+ops.map(function(o){return '<button type="button" data-ver="'+chave+':'+o[0]+'" aria-pressed="'+(VER[chave]===o[0])+'">'+esc(o[1])+'</button>'}).join("")+'</span>'}
+function linhaFina(o){
+  var q=quando(o),t=temperatura(o);
+  return '<button type="button" class="fina-l" data-abre="'+esc(o.id)+'" title="Cliente '+t.t+': '+esc(t.m)+'">'+
+    '<span class="pt" style="background:'+CORT[t.t]+'"></span>'+
+    '<span class="n">'+esc(o.emp||"(sem nome)")+'</span>'+
+    '<span class="s">'+esc(sub(o))+'</span>'+
+    '<span class="pill '+stClasse(o.st)+'">'+esc(rot(o.st))+'</span>'+
+    '<span class="q '+q.c+'">'+esc(o.prox?curto(acaoDe(o))+" · "+q.t:"sem data")+'</span></button>';
+}
+function umaLinha(o){return VER.dens==="fina"?linhaFina(o):linha(o)}
+function grupoDe(o){
+  if(VER.agrupa==="etapa")return rot(o.st);
+  if(VER.agrupa==="bairro")return String(o.bai||"").split(/[;\/]/)[0].trim()||"Sem bairro";
+  if(VER.agrupa==="temp"){var t=temperatura(o).t;return t==="quente"?"Quentes":t==="morno"?"Mornos":"Frios"}
+  return "";
+}
 function btsPasso(id){
   return '<button type="button" class="bt" data-passo="'+esc(id)+'">Definir próximo passo</button>'+
     '<button type="button" class="bt sutil" data-tira="'+esc(id)+'">Tirar da lista</button>';
@@ -391,6 +428,8 @@ function filtradas(){
     var n=String(a.emp||"").localeCompare(String(b.emp||""),"pt-BR");
     if(E.ordem==="antigo")return (a.ult||"")<(b.ult||"")?-1:(a.ult||"")>(b.ult||"")?1:n;
     if(E.ordem==="recente")return (a.ult||"")>(b.ult||"")?-1:(a.ult||"")<(b.ult||"")?1:n;
+    if(E.ordem==="passo"){var pa=a.prox||"9999",pb=b.prox||"9999";return pa<pb?-1:pa>pb?1:n}
+    if(E.ordem==="temp")return temperatura(b).p-temperatura(a).p||n;
     return n;
   });
 }
@@ -402,15 +441,23 @@ function telaObras(){
     (E.filtros?
     '<label class="campo">Etapa<select id="fSt"><option value="">Todas</option>'+STATUS.map(function(s){return '<option'+(E.fSt===s[0]?' selected':'')+' value="'+esc(s[0])+'">'+esc(rot(s[0]))+'</option>'}).join("")+'</select></label>'+
     '<label class="campo">Bairro<select id="fBai"><option value="">Todos</option>'+bairros().map(function(b){return '<option'+(E.fBai===b?' selected':'')+'>'+esc(b)+'</option>'}).join("")+'</select></label>'+
-    '<label class="campo busca">Ordenar por<select id="fOrdem"><option value="nome"'+(E.ordem==="nome"?' selected':'')+'>Nome</option><option value="antigo"'+(E.ordem==="antigo"?' selected':'')+'>Mais tempo sem contato</option><option value="recente"'+(E.ordem==="recente"?' selected':'')+'>Contato mais recente</option></select></label>'+
+    '<label class="campo busca">Ordenar por<select id="fOrdem"><option value="nome"'+(E.ordem==="nome"?' selected':'')+'>Nome</option><option value="antigo"'+(E.ordem==="antigo"?' selected':'')+'>Mais tempo sem contato</option><option value="recente"'+(E.ordem==="recente"?' selected':'')+'>Contato mais recente</option><option value="passo"'+(E.ordem==="passo"?' selected':'')+'>Próximo passo mais perto</option><option value="temp"'+(E.ordem==="temp"?' selected':'')+'>Mais quentes primeiro</option></select></label>'+
     '<div class="checks"><label><input type="checkbox" id="fTel"'+(E.fTel?' checked':'')+'> Só com telefone</label><label><input type="checkbox" id="fConf"'+(E.fConf?' checked':'')+'> Só com dado a conferir</label></div>':'')+'</div>'+
-    '<section class="sec"><h2>Clientes <small id="contObras">'+l.length+' de '+E.obras.length+'</small></h2><div class="lista" id="listaObras">'+listaObrasHtml(l)+'</div></section>'+
+    '<div class="verbar"><span>Ver como</span>'+seg("dens",[["larga","Linhas largas"],["fina","Linhas finas"]],"Tamanho das linhas")+
+      '<label>Agrupar por <select id="fAgrupa"><option value="nao"'+(VER.agrupa==="nao"?' selected':'')+'>Nada</option><option value="etapa"'+(VER.agrupa==="etapa"?' selected':'')+'>Etapa</option><option value="bairro"'+(VER.agrupa==="bairro"?' selected':'')+'>Bairro</option><option value="temp"'+(VER.agrupa==="temp"?' selected':'')+'>Temperatura</option></select></label></div>'+
+    '<section class="sec"><h2>Clientes <small id="contObras">'+l.length+' de '+E.obras.length+'</small></h2><div id="listaObras">'+listaObrasHtml(l)+'</div></section>'+
     (E.apagadas.length?'<details class="grupo"><summary><span>Fora da lista</span><span class="num">'+E.apagadas.length+'</span></summary><div class="lista"><p class="dica" style="color:var(--mut);margin:0;font-size:14px">Nada foi apagado. Traga de volta quando quiser.</p>'+
       E.apagadas.map(function(o){return '<div class="linha"><div class="linha-topo"><span><span class="nome">'+esc(o.emp)+'</span><br><span class="sub">'+esc([sub(o),"Motivo: "+(o.motivo||"sem interesse")].filter(Boolean).join(" · "))+'</span></span></div><div class="acoes so-edita"><button type="button" class="bt" data-volta="'+esc(o.id)+'">Trazer de volta</button></div></div>'}).join("")+'</div></details>':'');
 }
 function listaObrasHtml(l){
   if(!l.length)return '<div class="vazio">Nenhum cliente com esses filtros.</div>';
-  return l.slice(0,E.maisObras).map(function(o){return linha(o)}).join("")+(l.length>E.maisObras?'<p><button type="button" class="bt" id="maisObras">Mostrar mais 60</button></p>':'');
+  var cl='lista'+(VER.dens==="fina"?' fina':''),mais=l.length>E.maisObras?'<p><button type="button" class="bt" id="maisObras">Mostrar mais 60</button></p>':'',corte=l.slice(0,E.maisObras);
+  if(VER.agrupa==="nao")return '<div class="'+cl+'">'+corte.map(umaLinha).join("")+'</div>'+mais;
+  var ordem=[],g={};mais="";l.forEach(function(o){var k=grupoDe(o);if(!g[k]){g[k]=[];ordem.push(k)}g[k].push(o)});
+  if(VER.agrupa==="etapa")ordem.sort(function(a,b){var e=ETAPAS.map(function(x){return rot(x[0])});return e.indexOf(a)-e.indexOf(b)});
+  else if(VER.agrupa==="temp")ordem.sort(function(a,b){var e=["Quentes","Mornos","Frios"];return e.indexOf(a)-e.indexOf(b)});
+  else ordem.sort(function(a,b){return a==="Sem bairro"?1:b==="Sem bairro"?-1:g[b].length-g[a].length||a.localeCompare(b,"pt-BR")});
+  return ordem.map(function(k){return '<details class="grupo-fino"'+(g[k].length<=40||ordem.length<=3?' open':'')+'><summary>'+esc(k)+'<span class="num">'+g[k].length+'</span></summary><div class="'+cl+'">'+g[k].map(umaLinha).join("")+'</div></details>'}).join("")+mais;
 }
 function cartao(o,i){
   var q=quando(o),ant=ETAPAS[i-1],prox=ETAPAS[i+1],n=quem(o),parada=quente(o)&&haDias(o)>=30;
@@ -425,7 +472,13 @@ function cartao(o,i){
 function telaFunil(){
   var cols=ETAPAS.map(function(e){return E.obras.filter(function(o){return stNorm(o.st)===e[0]}).sort(function(a,b){
     var pa=a.prox||"9999",pb=b.prox||"9999";return pa<pb?-1:pa>pb?1:((a.ult||"")<(b.ult||"")?1:-1)})});
-  var out='<div class="etapas" role="group" aria-label="Etapas do funil">'+ETAPAS.map(function(e,i){return '<button type="button" class="c-'+e[1].slice(2)+'" data-vai="'+i+'" aria-pressed="'+(E.etapaSel===i)+'"><b class="num">'+cols[i].length+'</b>'+esc(rot(e[0]))+'</button>'}).join("")+'</div>';
+  var barra='<div class="verbar"><span>Ver como</span>'+seg("funil",[["colunas","Colunas"],["linhas","Linhas"]],"Formato do funil")+'</div>';
+  if(VER.funil==="linhas")return barra+ETAPAS.map(function(e,i){
+    var l=cols[i],lim=E.maisCol[e[0]]||20;
+    return '<details class="grupo-fino"'+(l.length&&e[0]!=="Prospecção"||l.length&&l.length<=20?' open':'')+'><summary><span class="pill '+e[1]+'">'+esc(rot(e[0]))+'</span><span class="num">'+l.length+(l.length===1?" cliente":" clientes")+'</span></summary>'+
+      (l.length?'<div class="lista fina">'+l.slice(0,lim).map(linhaFina).join("")+'</div>'+(l.length>lim?'<p><button type="button" class="bt" data-maiscol="'+esc(e[0])+'">Mostrar mais 20 de '+(l.length-lim)+'</button></p>':''):'<div class="vazio" style="border:0;padding:6px 4px">Nenhum cliente nesta etapa.</div>')+'</details>';
+  }).join("")+'<p style="color:var(--mut);font-size:14px">Para mudar um cliente de etapa neste formato, abra a ficha dele. Para arrastar entre etapas, use Colunas.</p>';
+  var out=barra+'<div class="etapas" role="group" aria-label="Etapas do funil">'+ETAPAS.map(function(e,i){return '<button type="button" class="c-'+e[1].slice(2)+'" data-vai="'+i+'" aria-pressed="'+(E.etapaSel===i)+'"><b class="num">'+cols[i].length+'</b>'+esc(rot(e[0]))+'</button>'}).join("")+'</div>';
   out+='<div class="kanban" id="kanban">'+ETAPAS.map(function(e,i){
     var l=cols[i],lim=E.maisCol[e[0]]||20;
     return '<section class="col c-'+e[1].slice(2)+(E.etapaSel===i?' sel':'')+'" data-col="'+esc(e[0])+'" id="col-'+i+'" aria-label="'+esc(rot(e[0]))+'"><div class="col-topo">'+esc(rot(e[0]))+'<span class="num">'+l.length+'</span></div><div class="col-corpo">'+
@@ -780,6 +833,7 @@ function poePub(chave,bt){
   },function(){E.ocupado=false;bt.disabled=false;bt.textContent="Não deu. Tentar de novo"});
 }
 document.addEventListener("click",function(ev){var b=ev.target.closest("[data-pub]");if(b)poePub(b.getAttribute("data-pub"),b)});
+document.addEventListener("click",function(ev){var b=ev.target.closest("[data-ver]");if(!b)return;var p=b.getAttribute("data-ver").split(":");VER[p[0]]=p[1];guardaVer();desenha()});
 document.addEventListener("change",function(ev){
   if(ev.target.id==="mpPub"){E.fPub=ev.target.value;montaMapa()}
   if(ev.target.id==="mpCli"){E.semCli=!ev.target.checked;montaMapa()}
@@ -1004,6 +1058,7 @@ document.addEventListener("click",function(ev){
 });
 document.addEventListener("change",function(ev){
   var t=ev.target,o;
+  if(t.id==="fAgrupa"){VER.agrupa=t.value;guardaVer();E.maisObras=60;desenha();return}
   if(t.id==="fSt"){E.fSt=t.value;E.maisObras=60;desenha()}
   else if(t.id==="fBai"){E.fBai=t.value;E.maisObras=60;desenha()}
   else if(t.id==="fOrdem"){E.ordem=t.value;E.maisObras=60;desenha()}
