@@ -689,7 +689,7 @@ async function textoPainel(id: string, primeira = false): Promise<string | null>
   const { data, error } = email ? await db.auth.admin.generateLink({ type: "magiclink", email }) : { data: null, error: true } as any;
   const token = data?.properties?.hashed_token;
   if (error || !token) return null;
-  return `${primeira ? "Você também tem um *painel* para ver tudo na tela grande (celular ou computador): suas tarefas de hoje, todos os clientes, o funil e o mapa." : "Aqui está o seu *painel*, com as tarefas de hoje, todos os clientes, o funil e o mapa."}\n\nPara entrar, toque neste link:\n${SITE}?t=${token}\n\n*Como funciona o acesso*\n• Não tem usuário nem senha. O link já é a sua entrada.\n• Ele vale por 1 hora e abre uma vez só. É pessoal: não passe para ninguém.\n• Depois de aberto, o painel costuma continuar aberto naquele aparelho.\n• Quando precisar entrar de novo, é só me escrever *painel* que eu mando um link novo.`;
+  return `${primeira ? "Você também tem um *painel* para ver tudo na tela grande (celular ou computador): suas tarefas de hoje, todos os clientes, o funil e o mapa." : "Aqui está o seu *painel*, com as tarefas de hoje, todos os clientes, o funil e o mapa."}\n\nPara entrar, toque neste link:\n${SITE}?t=${token}\n\n*Como funciona o acesso*\n• Não tem usuário nem senha. O link já é a sua entrada.\n• Ele vale por 1 hora e abre uma vez só. É pessoal: não passe para ninguém.\n• *No computador:* abra ${SITE} no navegador e digite o número do seu celular. Eu te mando aqui um código de 6 dígitos para entrar.\n• Para entrar de novo pelo celular, é só me escrever *painel*.`;
 }
 // A Babá apresenta as coisas aos poucos, conforme a pessoa conversa: primeiro o painel, depois as obras.
 const PAINEL_APOS = 8, OBRAS_APOS = 15;
@@ -1906,8 +1906,49 @@ async function assinaturaValida(req: Request, bruto: string): Promise<boolean> {
   return dif === 0;
 }
 
+// ---------- entrada no painel por código: a pessoa digita o celular no painel e recebe 6 dígitos no WhatsApp
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, apikey, authorization", "access-control-allow-methods": "POST, OPTIONS" };
+const responde = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, "content-type": "application/json" } });
+async function sha(x: string) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(x)); return [...new Uint8Array(b)].map((v) => v.toString(16).padStart(2, "0")).join(""); }
+function chaveDoNumero(bruto: unknown): string | null {
+  let d = String(bruto || "").replace(/\D/g, "").replace(/^0+/, "");
+  if (d.length === 10 || d.length === 11) d = "55" + d;
+  return d.length >= 12 && d.length <= 13 ? L.chaveTel(d) : null;
+}
+async function codigoPedir(corpo: any) {
+  const chave = chaveDoNumero(corpo.telefone);
+  if (!chave) return responde({ ok: false, erro: "numero" });
+  // a resposta é sempre a mesma, exista o número ou não, para ninguém descobrir quem é cadastrado
+  const { count } = await db.from("codigos_acesso").select("id", { count: "exact", head: true }).eq("telefone_chave", chave).gt("criado_em", new Date(Date.now() - 15 * 60e3).toISOString());
+  if ((count || 0) >= 3) return responde({ ok: true });
+  const { data: p } = await db.from("perfis").select("id,telefone").eq("telefone_chave", chave).maybeSingle();
+  if (!p?.telefone) return responde({ ok: true });
+  const n = new Uint32Array(1); crypto.getRandomValues(n);
+  const codigo = String(n[0] % 1000000).padStart(6, "0");
+  await db.from("codigos_acesso").insert({ telefone_chave: chave, hash: await sha(codigo + ":" + chave), expira: new Date(Date.now() + 10 * 60e3).toISOString() });
+  await envia(p.telefone, `Seu código para entrar no painel: *${codigo}*\n\nVale por 10 minutos. Digite na tela do painel. Se não foi você que pediu, é só ignorar: sem o código ninguém entra. Não passe este código para ninguém.`);
+  return responde({ ok: true });
+}
+async function codigoConfere(corpo: any) {
+  const chave = chaveDoNumero(corpo.telefone), codigo = String(corpo.codigo || "").replace(/\D/g, "");
+  if (!chave || codigo.length !== 6) return responde({ ok: false, erro: "codigo" });
+  const { data: c } = await db.from("codigos_acesso").select("id,hash,tentativas").eq("telefone_chave", chave).gt("expira", new Date().toISOString()).order("criado_em", { ascending: false }).limit(1).maybeSingle();
+  if (!c || c.tentativas >= 5) return responde({ ok: false, erro: "vencido" });
+  if (c.hash !== (await sha(codigo + ":" + chave))) { await db.from("codigos_acesso").update({ tentativas: c.tentativas + 1 }).eq("id", c.id); return responde({ ok: false, erro: "codigo" }); }
+  await db.from("codigos_acesso").delete().eq("telefone_chave", chave);
+  const { data: p } = await db.from("perfis").select("id").eq("telefone_chave", chave).maybeSingle();
+  const { data: u } = p ? await db.auth.admin.getUserById(p.id) : { data: null } as any;
+  const email = u?.user?.email;
+  const { data, error } = email ? await db.auth.admin.generateLink({ type: "magiclink", email }) : { data: null, error: true } as any;
+  const t = data?.properties?.hashed_token;
+  if (error || !t) return responde({ ok: false, erro: "falha" });
+  await db.from("perfis").update({ painel_avisado: L.hojeSP() }).eq("id", p!.id).is("painel_avisado", null);
+  return responde({ ok: true, t });
+}
+
 Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method === "GET") { // verificação do webhook pela Meta
     const esperado = env("WHATSAPP_VERIFY_TOKEN");
     if (esperado && url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === esperado)
@@ -1917,6 +1958,9 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return new Response("metodo", { status: 405 });
   const bruto = await req.text();
   let corpo: any; try { corpo = JSON.parse(bruto); } catch { return new Response("corpo", { status: 400 }); }
+
+  if (corpo.acao === "codigo_pedir") return codigoPedir(corpo).catch(() => responde({ ok: false, erro: "falha" }));
+  if (corpo.acao === "codigo_confere") return codigoConfere(corpo).catch(() => responde({ ok: false, erro: "falha" }));
 
   const interno = req.headers.get("x-interno");
   if (interno) {

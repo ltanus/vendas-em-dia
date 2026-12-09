@@ -32,20 +32,35 @@ body:not(.fora) #entrada{display:none}
 .porta .frase{font-size:17px;color:var(--mut);margin:0;max-width:30ch}
 .porta form{background:var(--sup);border:1px solid var(--lin);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;border-top:4px solid var(--ac)}
 .porta .bt{justify-content:center;min-height:46px;font-size:16px}
+#cdPasso1,#cdPasso2{display:flex;flex-direction:column;gap:14px}
 .porta .msg{min-height:20px;font-size:14px;color:var(--crit);margin:0}
 </style>
 <section id="entrada" aria-labelledby="enTitulo">
   <div class="porta">
     <h1 id="enTitulo">Babá de Vendas</h1>
     <p class="frase">Nunca mais termine o dia sentindo que ele foi perdido.</p>
-    <form id="formEntrada" novalidate>
+    <form id="formCodigo" novalidate>
+      <div id="cdPasso1">
+        <label class="campo">Seu número de WhatsApp, com DDD<input id="cdTel" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="31 99999-0000"></label>
+        <button type="submit" class="bt pri" id="cdPedir">Receber código no WhatsApp</button>
+      </div>
+      <div id="cdPasso2" hidden>
+        <p style="margin:0;font-size:15px">A Babá mandou um código de 6 dígitos para o seu WhatsApp. Ele vale por 10 minutos.</p>
+        <label class="campo">Código<input id="cdCod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" style="letter-spacing:.3em;font-size:20px"></label>
+        <button type="submit" class="bt pri" id="cdEntrar">Entrar</button>
+        <button type="button" class="bt sutil" id="cdVoltar">Usar outro número ou pedir outro código</button>
+      </div>
+      <p class="msg" id="cdMsg" role="alert"></p>
+      <button type="button" class="bt sutil" id="cdSenha">Entrar com usuário e senha</button>
+    </form>
+    <form id="formEntrada" novalidate hidden>
       <label class="campo">Usuário<input id="enUser" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
       <label class="campo"><span id="enSenhaRot">Senha</span><input id="enSenha" type="password" autocomplete="current-password"></label>
       <label class="campo" id="enRepCampo" hidden>Repita a senha<input id="enRep" type="password" autocomplete="new-password"></label>
       <button type="submit" class="bt pri" id="enBotao">Entrar</button>
       <p class="msg" id="enMsg" role="alert"></p>
       <button type="button" class="bt sutil" id="btPrimeiro">Primeiro acesso? Crie sua senha</button>
-      <p style="margin:0;color:var(--mut);font-size:13.5px">Esqueceu a senha ou cadastrou pelo WhatsApp? Escreva <b>painel</b> para a Babá e entre pelo link que ela mandar.</p>
+      <button type="button" class="bt sutil" id="cdZap">Entrar com código pelo WhatsApp</button>
     </form>
   </div>
 </section>
@@ -1013,18 +1028,49 @@ window.addEventListener("hashchange",desenha);
 $("#dataHoje").textContent=new Date().toLocaleDateString("pt-BR",{weekday:"short",day:"numeric",month:"short"});
 desenha();
 
+// entrada por código: digita o celular, recebe 6 dígitos no WhatsApp, digita aqui
+(function(){
+  var passo=1,ocupado=false,msg=$("#cdMsg");
+  function diz(t,erro){msg.style.color=erro?"":"var(--mut)";msg.textContent=t||""}
+  function vai(n){passo=n;$("#cdPasso1").hidden=n!==1;$("#cdPasso2").hidden=n!==2;diz("");(n===1?$("#cdTel"):$("#cdCod")).focus()}
+  function chama(corpo){return fetch(SB_URL+"/functions/v1/baba",{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY,"Authorization":"Bearer "+SB_KEY},body:JSON.stringify(corpo)}).then(function(r){return r.json()})}
+  $("#formCodigo").addEventListener("submit",function(ev){
+    ev.preventDefault();if(ocupado)return;
+    var tel=$("#cdTel").value.replace(/\D/g,"");
+    if(passo===1){
+      if(tel.length<10){diz("Digite o número com DDD, por exemplo 31 99999-0000.",true);return}
+      ocupado=true;$("#cdPedir").disabled=true;diz("Pedindo o código…");
+      chama({acao:"codigo_pedir",telefone:tel}).then(function(r){ocupado=false;$("#cdPedir").disabled=false;if(r&&r.ok)vai(2);else diz("Confira o número, com DDD, e tente de novo.",true)},function(){ocupado=false;$("#cdPedir").disabled=false;diz("Sem conexão. Tente de novo.",true)});
+    }else{
+      var cod=$("#cdCod").value.replace(/\D/g,"");
+      if(cod.length!==6){diz("O código tem 6 dígitos.",true);return}
+      ocupado=true;$("#cdEntrar").disabled=true;diz("Conferindo…");
+      chama({acao:"codigo_confere",telefone:tel,codigo:cod}).then(function(r){
+        if(!r||!r.ok||!r.t){ocupado=false;$("#cdEntrar").disabled=false;diz(r&&r.erro==="vencido"?"Esse código venceu ou foi tentado vezes demais. Peça outro.":"Código errado. Confira no WhatsApp. Se não chegou nada, confira se o número é o mesmo que você usa com a Babá.",true);return}
+        return sb.auth.verifyOtp({token_hash:r.t,type:"magiclink"}).then(function(v){return v.error||!v.data||!v.data.user?sb.auth.verifyOtp({token_hash:r.t,type:"email"}):v}).then(function(v){
+          ocupado=false;$("#cdEntrar").disabled=false;
+          if(v.error||!v.data||!v.data.user){diz("Não consegui abrir o painel. Peça outro código.",true);return}
+          diz("");$("#cdCod").value="";vai(1);entra(v.data.user);
+        });
+      }).catch(function(){ocupado=false;$("#cdEntrar").disabled=false;diz("Sem conexão. Tente de novo.",true)});
+    }
+  });
+  $("#cdVoltar").addEventListener("click",function(){$("#cdCod").value="";vai(1)});
+  $("#cdSenha").addEventListener("click",function(){$("#formCodigo").hidden=true;$("#formEntrada").hidden=false;$("#enUser").focus()});
+  $("#cdZap").addEventListener("click",function(){$("#formEntrada").hidden=true;$("#formCodigo").hidden=false;$("#cdTel").focus()});
+})();
 try{sb=window.supabase.createClient(SB_URL,SB_KEY)}catch(e){sb=null}
 var tk=null;try{tk=new URLSearchParams(location.search).get("t")}catch(e){}
 if(sb&&tk){
   try{history.replaceState(null,"",location.pathname+location.hash)}catch(e){}
-  $("#enMsg").style.color="var(--mut)";$("#enMsg").textContent="Abrindo o seu painel…";
-  var falhou=function(){$("#enMsg").style.color="";$("#enMsg").textContent="Esse link já foi usado ou venceu. Peça outro para a Babá escrevendo painel no WhatsApp."};
+  $("#cdMsg").style.color="var(--mut)";$("#cdMsg").textContent="Abrindo o seu painel…";
+  var falhou=function(){$("#cdMsg").style.color="";$("#cdMsg").textContent="Esse link já foi usado ou venceu. Peça outro para a Babá escrevendo painel no WhatsApp, ou entre pelo código abaixo."};
   sb.auth.verifyOtp({token_hash:tk,type:"magiclink"}).then(function(r){
     if(r.error||!r.data||!r.data.user)return sb.auth.verifyOtp({token_hash:tk,type:"email"});
     return r;
   }).then(function(r){
     if(r.error||!r.data||!r.data.user){falhou();return}
-    $("#enMsg").style.color="";$("#enMsg").textContent="";entra(r.data.user);
+    $("#cdMsg").style.color="";$("#cdMsg").textContent="";entra(r.data.user);
   },falhou);
 }
 else if(sb){sb.auth.getSession().then(function(r){var ses=r.data&&r.data.session;if(ses&&ses.user&&!E.usuario)entra(ses.user)},function(){})}
