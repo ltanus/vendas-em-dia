@@ -1,0 +1,27 @@
+name: Obras do Brasil (CNO da Receita Federal)
+# Baixa o Cadastro Nacional de Obras (dados abertos), filtra obra de empresa, ativa e de porte,
+# e atualiza a tabela obras_publicas. Roda sozinho toda segunda e quinta; dá para rodar na mão em "Run workflow".
+on:
+  schedule:
+    - cron: "20 7 * * 1,4"
+  workflow_dispatch:
+jobs:
+  atualiza:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Baixa o arquivo da Receita
+        run: |
+          mkdir dados
+          curl -L --fail --retry 3 --retry-delay 20 -A "Mozilla/5.0 (BabaDeVendas; leitura de dados abertos)" -o dados/cno.zip "https://arquivos.receitafederal.gov.br/index.php/s/PC6732BXG9B98W3/download"
+          unzip -o dados/cno.zip cno.csv cno_areas.csv -d dados
+          rm dados/cno.zip
+      - name: Filtra e grava
+        env:
+          SUPABASE_URL: https://ymebehrhzturygisrdvl.supabase.co
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: node obras/cno.mjs dados
