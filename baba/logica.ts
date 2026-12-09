@@ -196,6 +196,7 @@ export function intencao(texto: string): Intencao {
   if (/\b(so o minimo|fazer o minimo|o minimo hoje|modo minimo|so o essencial|sem cabeca|de ressaca|to mal hoje|hoje ta dificil|to sem energia)\b/.test(t)) return "minimo";
   if (/^(tarefas|minhas tarefas|hoje|resumo|agenda|meu dia|o que tenho hoje|o que tenho pra hoje|o que tenho para hoje)\??$/.test(t)) return "tarefas";
   if (/^(painel|meu painel|link|link do painel|abrir painel|sistema|acessar painel)$/.test(t)) return "painel";
+  if (t.length <= 70 && ((/^.{0,28}\bpainel\b.{0,14}$/.test(t) && !/,/.test(t) && !/^(construtora|obra|empresa|cliente)\b/.test(t)) || /\b(login|logar|fazer login|minha senha|qual a senha|esqueci a senha)\b/.test(t) || /\b(como|onde|quero|posso|da pra|consigo)\b.{0,25}\b(entro|entrar|acesso|acessar|abro|abrir|vejo|ver)\b.{0,25}\b(sistema|site|computador|navegador|tela|pc)\b/.test(t) || /\b(tem|qual|manda|me manda|envia)\b.{0,10}\b(site|link|sistema)\b( do painel| da baba| de acesso| pra entrar| para entrar)?\??$/.test(t))) return "painel";
   if (/^(ajuda|menu|help|comandos|como funciona|\?)$/.test(t)) return "ajuda";
   if (/^(nada|nenhum|nenhuma|nao|pular|pula|sem proximo passo|nada por enquanto|por enquanto nada|n)$/.test(t)) return "nada";
   if (/^(hora|horario|mudar horario|trocar horario|mudar hora)\b/.test(t)) return "hora";
@@ -459,7 +460,7 @@ export const DICAS = [
   "antes de uma visita, peça: _me prepara para falar com a Fulana_. Eu te mando uma ficha da empresa.",
   "o cliente disse que está caro? Me conta o que ele falou que eu te sugiro o que responder.",
   "quer saber com quem falar numa empresa? Pergunte: _quem compra na Fulana?_",
-  "escreva *painel* e eu te mando o link para ver todos os clientes no navegador.",
+  "você tem um *painel* para ver tudo na tela grande: clientes, funil e mapa. Não tem senha: escreva *painel* e eu te mando o link de entrada.",
   "tem visita hoje? Peça _minha rota_ e eu organizo por bairro, com o mapa.",
   "me mande a sua *tabela de preços* (com a palavra tabela na legenda) e depois é só perguntar o valor.",
   "pergunte _que obra nova está começando na minha região?_ e eu procuro lançamentos para você.",

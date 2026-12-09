@@ -379,7 +379,10 @@ async function cadastro(tel: string, chave: string, texto: string, ehTexto: bool
   if (error || !data?.user) return envia(tel, "Não consegui terminar o seu cadastro agora. Tenta de novo daqui a pouco.");
   await db.from("perfis").update({ nome: c.nome, telefone: tel, telefone_chave: chave, vende: c.vende, regiao: c.regiao, meta_dia: meta, etapas, senha_trocada: true, ultima_msg_em: new Date().toISOString(), conversa: { aguarda: "lista" } }).eq("id", data.user.id);
   await db.from("wa_cadastros").delete().eq("telefone_chave", chave);
-  return envia(tel, `Pronto, ${String(c.nome).split(" ")[0]}! Cadastro feito, com meta de ${meta} ${meta === 1 ? "contato" : "contatos"} por dia${etapas ? " e o seu funil assim: " + etapas.join(" > ") : ""}.\n\nAgora, a sua carteira. Você já tem alguma *lista de clientes*? Pode me mandar do jeito que estiver: Excel, PDF, Word, foto do caderno ou a conversa exportada do WhatsApp. Eu leio e te mostro antes de guardar.\n\nSe preferir começar do zero, diga *do zero*.`);
+  await envia(tel, `Pronto, ${String(c.nome).split(" ")[0]}! Cadastro feito, com meta de ${meta} ${meta === 1 ? "contato" : "contatos"} por dia${etapas ? " e o seu funil assim: " + etapas.join(" > ") : ""}.`);
+  const tp = await textoPainel(data.user.id, true);
+  if (tp) { await envia(tel, tp); await db.from("perfis").update({ painel_avisado: L.hojeSP() }).eq("id", data.user.id); }
+  return envia(tel, `Agora, a sua carteira. Você já tem alguma *lista de clientes*? Pode me mandar do jeito que estiver: Excel, PDF, Word, foto do caderno ou a conversa exportada do WhatsApp. Eu leio e te mostro antes de guardar.\n\nSe preferir começar do zero, diga *do zero*.`);
 }
 
 // ---------- fila de tarefas
@@ -682,13 +685,19 @@ async function recupera(p: Perfil, texto: string, hoje: string) {
   return envia(p.telefone, `*${o.emp}* voltou para a sua lista, com tudo o que já tinha. ${QUANDO}`);
 }
 
-async function linkDoPainel(p: Perfil) {
-  const { data: u } = await db.auth.admin.getUserById(p.id);
+/** Texto com o link de entrada do painel e a explicação de como o acesso funciona. */
+async function textoPainel(id: string, primeira = false): Promise<string | null> {
+  const { data: u } = await db.auth.admin.getUserById(id);
   const email = u?.user?.email;
   const { data, error } = email ? await db.auth.admin.generateLink({ type: "magiclink", email }) : { data: null, error: true } as any;
   const token = data?.properties?.hashed_token;
-  if (error || !token) return envia(p.telefone, "Não consegui abrir o painel agora. Tenta de novo daqui a pouco.");
-  return envia(p.telefone, `Aqui está o seu painel: ${SITE}?t=${token}\n\nO link vale por 1 hora e só abre uma vez. Não passe para ninguém.`);
+  if (error || !token) return null;
+  return `${primeira ? "Você também tem um *painel* para ver tudo na tela grande (celular ou computador): suas tarefas de hoje, todos os clientes, o funil e o mapa." : "Aqui está o seu *painel*, com as tarefas de hoje, todos os clientes, o funil e o mapa."}\n\nPara entrar, toque neste link:\n${SITE}?t=${token}\n\n*Como funciona o acesso*\n• Não tem usuário nem senha. O link já é a sua entrada.\n• Ele vale por 1 hora e abre uma vez só. É pessoal: não passe para ninguém.\n• Depois de aberto, o painel costuma continuar aberto naquele aparelho.\n• Quando precisar entrar de novo, é só me escrever *painel* que eu mando um link novo.`;
+}
+async function linkDoPainel(p: { id: string; telefone: string }) {
+  const t = await textoPainel(p.id);
+  await db.from("perfis").update({ painel_avisado: L.hojeSP() }).eq("id", p.id);
+  return envia(p.telefone, t || "Não consegui abrir o painel agora. Tenta de novo daqui a pouco.");
 }
 
 // ---------- habilidades: a Babá usando a IA e a internet para o vendedor chegar mais preparado
@@ -1034,15 +1043,22 @@ async function avisaObrasPublicas(agoraForcada?: string, so?: string) {
   const { data: fs } = await db.from("fontes_publicas").select("fonte,concluido_em").not("concluido_em", "is", null);
   const hoje = L.hojeSP(), agora = agoraForcada || L.horaSP(), [ah, am] = agora.split(":").map(Number);
   const quando = (k: string) => { const x = ((fs as any[]) ?? []).find((y) => y.fonte === k); return x ? L.hojeSP(new Date(x.concluido_em)) : null; };
-  let q = db.from("perfis").select("id,nome,telefone,telefone_chave,hora_manha,dias_trabalho,regiao,conversa,obras_pub_em,meses_compra,quer_obras,obras_perg_em").not("telefone", "is", null);
+  let q = db.from("perfis").select("id,nome,telefone,telefone_chave,hora_manha,dias_trabalho,regiao,conversa,obras_pub_em,meses_compra,quer_obras,obras_perg_em,painel_avisado,ultima_msg_em").not("telefone", "is", null);
   if (so) q = q.eq("telefone", so);
   const { data } = await q; let n = 0;
   for (const p of (data as any[]) ?? []) {
     if (!so && /^55\d{2}90000000\d$/.test(p.telefone)) continue;
     const dias = p.dias_trabalho || [1, 2, 3, 4, 5], [h, m] = String(p.hora_manha || "08:00").split(":").map(Number), min = ah * 60 + am - (h * 60 + m);
     if (!dias.includes(L.diaSemana(hoje)) || min < 90 || min > 360) continue;
-    if (p.conversa?.aguarda) continue; // está no meio de outra conversa: fica para a próxima volta
+    const parado = !p.ultima_msg_em || Date.now() - new Date(p.ultima_msg_em).getTime() > 90 * 60e3;
+    if (p.conversa?.aguarda && !parado) continue; // está no meio de outra conversa: fica para a próxima volta
     const nome = String(p.nome || "").split(" ")[0], c = p.conversa || {};
+    if (!p.painel_avisado) { // nunca soube do painel: apresenta uma vez, com o link e como entrar
+      await db.from("perfis").update({ painel_avisado: hoje }).eq("id", p.id);
+      const tp = await textoPainel(p.id, true);
+      if (tp) { await envia(p.telefone, `${nome}, um recado importante que eu ainda não tinha te dado.\n\n${tp}`); n++; }
+      continue;
+    }
     if (!p.regiao) { // ainda não disse onde atende: pergunta uma vez
       if (p.obras_perg_em) continue;
       await db.from("perfis").update({ obras_perg_em: hoje, conversa: { ...c, aguarda: "cidades" } }).eq("id", p.id);
