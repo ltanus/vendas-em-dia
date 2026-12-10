@@ -228,6 +228,7 @@ details.grupo .linha{background:var(--bg)}
 .mapa-topo select{font:inherit;padding:8px 10px;border-radius:10px;border:1px solid var(--lin);background:#fff}
 .leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--mut);margin:10px 0}
 .leg i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px;vertical-align:-1px;border:2px solid #fff;box-shadow:0 0 0 1px rgba(21,33,29,.35)}
+.so-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .leg i.pub{background:#fff;border:2px solid #2F7D55;box-shadow:none}
 .pop{font:15px/1.4 var(--fb);min-width:210px}.pop b{font-family:var(--fd)}.pop .bt{margin-top:8px;width:100%}.pop small{color:#5b6b66;display:block;margin-top:4px}
 .semtel{color:var(--warn);font-weight:600;font-size:14.5px;align-self:center}
@@ -991,9 +992,9 @@ function nomeEmp(x){return String(x||"").trim().toLowerCase().replace(/(^|[\s.\/
 function chaveB(x){return String(x||"").split(/[;\/]/)[0].replace(/\(.*?\)/g,"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim()}
 function guardaVista(){try{var c=E.mapa.getCenter();E.vista={c:[c.lat,c.lng],z:E.mapa.getZoom()}}catch(e){}}
 function telaMapa(){
-  var f=E.fPub||"novas";
+  var f=E.fPub==="nao"?"novas":E.fPub||"novas";
   return '<div class="mapa-topo"><label><input type="checkbox" id="mpCli"'+(E.semCli?'':' checked')+'> Meus clientes</label>'+
-    (temPub()?'<label>Obras registradas <select id="mpPub"><option value="novas"'+(f==="novas"?' selected':'')+'>Novas (últimos 3 meses)</option><option value="andamento"'+(f==="andamento"?' selected':'')+'>Em andamento</option><option value="todas"'+(f==="todas"?' selected':'')+'>Todas as ativas</option><option value="nao"'+(f==="nao"?' selected':'')+'>Não mostrar</option></select></label>':'')+
+    (temPub()?'<label><input type="checkbox" id="mpPubOn"'+(E.semPub?'':' checked')+'> Obras registradas</label><label><span class="so-leitor">Quais obras registradas</span><select id="mpPub"'+(E.semPub?' disabled':'')+'><option value="novas"'+(f==="novas"?' selected':'')+'>Novas (últimos 3 meses)</option><option value="andamento"'+(f==="andamento"?' selected':'')+'>Em andamento</option><option value="todas"'+(f==="todas"?' selected':'')+'>Todas as ativas</option></select></label>':'')+
     '<span id="mpConta" style="color:var(--mut);font-size:14.5px"></span></div>'+
     '<div id="mapa" role="application" aria-label="Mapa de clientes e obras"></div>'+
     '<div class="leg"><span><i style="background:'+CORT.quente+'"></i>Cliente quente</span><span><i style="background:'+CORT.morno+'"></i>Morno</span><span><i style="background:'+CORT.frio+'"></i>Frio</span>'+(temPub()?'<span><i class="pub"></i>Obra de base pública que ainda não está na sua lista</span>':'')+'</div>'+
@@ -1031,7 +1032,7 @@ function montaMapa(){
     Lf.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'+(temPub()?' · Obras: PBH e Receita Federal, dados abertos':'')}).addTo(m);
     var pts=[],nCli=0,nAprox=0,semLugar=0,nPub=0,tenho={};
     E.obras.forEach(function(o){if(o.origem)tenho[o.origem]=1});
-    var f=E.fPub||"novas",corte=emDias(-92);
+    var f=E.semPub?"nao":(E.fPub==="nao"?"novas":E.fPub||"novas"),corte=emDias(-92);
     if(f!=="nao")(E.pub||[]).forEach(function(o){
       if(tenho[o.fonte+":"+o.id_fonte])return;
       if(f==="novas"&&!((o.inicio&&o.inicio>=corte)||(o.alvara_em&&o.alvara_em>=corte)))return;
@@ -1070,6 +1071,7 @@ document.addEventListener("click",function(ev){var b=ev.target.closest("[data-pu
 document.addEventListener("click",function(ev){var b=ev.target.closest("[data-ver]");if(!b)return;var p=b.getAttribute("data-ver").split(":");VER[p[0]]=p[1];guardaVer();desenha()});
 document.addEventListener("change",function(ev){
   if(ev.target.id==="mpPub"){E.fPub=ev.target.value;montaMapa()}
+  if(ev.target.id==="mpPubOn"){E.semPub=!ev.target.checked;var sl=$("#mpPub");if(sl)sl.disabled=E.semPub;montaMapa()}
   if(ev.target.id==="mpCli"){E.semCli=!ev.target.checked;montaMapa()}
 });
 function ajusta(iso){var dias=(E.usuario&&E.usuario.dias)||[1,2,3,4,5],d=new Date(iso+"T12:00:00");for(var i=0;i<7&&dias.indexOf(d.getDay())<0;i++)d.setDate(d.getDate()+1);return iso_(d)}
