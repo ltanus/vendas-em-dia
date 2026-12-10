@@ -152,6 +152,9 @@ main{flex:1;padding:14px 16px 40px;display:flex;flex-direction:column;gap:18px}
 .pd-item{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px 10px;padding:12px 0;border-bottom:1px solid var(--lin)}.pd-item:first-child{padding-top:0}
 .pd-item .pd-desc{grid-column:1/-1}.pd-sub{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;font-weight:600;font-variant-numeric:tabular-nums}
 #pdTexto{line-height:1.5;resize:vertical}
+.pd-arq{cursor:pointer;position:relative}.pd-arq:focus-within{outline:2px solid var(--ac);outline-offset:2px}
+.pd-mini{width:34px;height:34px;object-fit:cover;border-radius:6px;border:1px solid var(--lin);vertical-align:middle;margin-left:6px}
+.pd-sub>span:last-child{display:inline-flex;align-items:center;gap:2px}.pd-logo{display:flex;flex-direction:column;gap:6px}
 @media (min-width:900px){.folha-fundo.larga{width:640px}}
 .pv-meta{height:8px;border-radius:4px;background:var(--lin);overflow:hidden;margin-top:8px}.pv-meta i{display:block;height:100%;background:var(--ok)}
 .pv-l{display:grid;grid-template-columns:minmax(0,2fr) auto auto minmax(96px,auto);gap:12px;align-items:center;width:100%;padding:11px 14px;background:none;border:0;border-bottom:1px solid var(--lin);text-align:left;font:inherit;color:inherit;cursor:pointer}
@@ -673,15 +676,34 @@ function pedirHtml(o){
   var its=P.itens;
   h=pedirTopo("Montar proposta",o.emp)+'<div class="bloco"><h3>Itens</h3><div id="pdItens">'+its.map(function(i,k){
     return '<div class="pd-item" data-k="'+k+'"><label class="campo pd-desc">Produto<input data-it="desc" value="'+esc(i.desc)+'" maxlength="160" placeholder="Porcelanato 90x90 polido"></label><label class="campo">Qtd.<input data-it="qtd" inputmode="decimal" value="'+esc(i.qtd)+'" placeholder="300"></label><label class="campo">Unidade<input data-it="un" value="'+esc(i.un)+'" maxlength="8" list="pdUn"></label><label class="campo">Preço unit. (R$)<input data-it="preco" inputmode="decimal" value="'+esc(i.preco)+'" placeholder="89,90"></label>'+
-      '<div class="pd-sub"><span data-sub>'+reaisC((valorDigitado(i.qtd)||0)*(valorDigitado(i.preco)||0))+'</span>'+(its.length>1?'<button type="button" class="lk" data-tirait="'+k+'">tirar</button>':'')+'</div></div>'}).join("")+'</div>'+
+      '<div class="pd-sub"><span data-sub>'+reaisC((valorDigitado(i.qtd)||0)*(valorDigitado(i.preco)||0))+'</span><span><label class="lk pd-arq">'+(i.foto?"trocar foto":"pôr foto")+'<input type="file" accept="image/jpeg,image/png" data-fotoit="'+k+'" class="so-leitor"></label>'+(i.foto?'<img src="'+esc(i.foto)+'" alt="Foto do produto" class="pd-mini">':'')+(its.length>1?'<button type="button" class="lk" data-tirait="'+k+'">tirar item</button>':'')+'</span></div></div>'}).join("")+'</div>'+
     '<datalist id="pdUn"><option value="m²"><option value="un"><option value="cx"><option value="saco"><option value="barra"><option value="m"><option value="kg"><option value="pç"></datalist>'+
     '<div class="acoes" style="align-items:center"><button type="button" class="bt" data-maisit="1">Adicionar item</button><span style="margin-left:auto;font-size:17px">Total <b id="pdTotal">'+reaisC(totalItens(its))+'</b></span></div></div>'+
     '<div class="bloco"><h3>Condições</h3><label class="campo">Pagamento<input data-cd="pagamento" maxlength="200" value="'+esc(P.pagamento||"")+'" placeholder="30 dias no boleto"></label><label class="campo">Entrega<input data-cd="entrega" maxlength="200" value="'+esc(P.entrega||"")+'" placeholder="Em até 15 dias, na obra"></label>'+
-    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px"><label class="campo">Validade (dias)<input data-cd="validade" inputmode="numeric" value="'+esc(P.validade||"10")+'"></label><label class="campo">Sua empresa, no topo do PDF<input data-cd="empresa" maxlength="60" value="'+esc(P.empresa||"")+'" placeholder="Em branco, vai só o seu nome"></label></div>'+
-    '<label class="campo">Observações<textarea data-cd="obs" rows="2" maxlength="300">'+esc(P.obs||"")+'</textarea></label></div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px"><label class="campo">Validade (dias)<input data-cd="validade" inputmode="numeric" value="'+esc(P.validade||"10")+'"></label><label class="campo">Observações<input data-cd="obs" maxlength="300" value="'+esc(P.obs||"")+'"></label></div></div>'+
+    (P.aparencia?'<div class="bloco"><h3>Aparência da proposta</h3><div style="color:var(--mut);font-size:14px;margin-top:-4px">Fica guardada para as próximas.</div>'+
+      '<label class="campo">Nome da sua empresa, no topo<input data-cd="empresa" maxlength="60" value="'+esc(P.empresa||"")+'" placeholder="Em branco, vai só o seu nome"></label>'+
+      '<div class="pd-logo"><span style="font-size:13.5px;color:var(--mut)">Logomarca</span><span class="acoes" style="align-items:center">'+(P.logoVer?'<img src="'+esc(P.logoVer)+'" alt="Sua logomarca" style="max-height:44px;max-width:150px">':'<span style="color:var(--mut);font-size:14.5px">Sem logomarca</span>')+'<label class="bt pd-arq">'+(P.logoVer?"Trocar":"Enviar imagem")+'<input type="file" accept="image/jpeg,image/png" id="pdLogo" class="so-leitor"></label>'+(P.logoVer?'<button type="button" class="lk" data-tiralogo="1">tirar</button>':'')+'</span></div>'+
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px"><label class="campo">Cor da marca<select data-cd="cor">'+coresOpc(P.cor)+'</select></label><label class="campo">Rodapé (CNPJ, e-mail, site)<input data-cd="rodape" maxlength="140" value="'+esc(P.rodape||"")+'"></label></div></div>'
+      :'<div><button type="button" class="lk" data-aparencia="1" style="margin:0;padding-left:2px">Aparência da proposta: logomarca, cor e rodapé</button></div>')+
     '<div class="acoes"><button type="button" class="bt pri" data-gerapdf="1">Gerar PDF</button></div><p class="msg" id="pdMsg" role="alert" style="margin:0">'+esc(P.msg||"")+'</p>';
   return h;
 }
+var CORES_PROP=[["","Sem cor (grafite)"],["#1F5FA8","Azul"],["#1B3A6B","Azul escuro"],["#2F7D55","Verde"],["#1E5B3C","Verde escuro"],["#B83A3A","Vermelho"],["#7A2331","Vinho"],["#D2691E","Laranja"],["#A47C1B","Dourado"],["#6F5A9C","Roxo"],["#55595E","Cinza"],["#222222","Preto"]];
+function coresOpc(at){at=at||"";var tem=CORES_PROP.some(function(c){return c[0].toLowerCase()===at.toLowerCase()});return (tem?[]:[[at,"Cor atual ("+at+")"]]).concat(CORES_PROP).map(function(c){return '<option value="'+esc(c[0])+'"'+(c[0].toLowerCase()===at.toLowerCase()?' selected':'')+'>'+esc(c[1])+'</option>'}).join("")}
+// reduz a imagem no próprio aparelho antes de mandar (logomarca em PNG, foto de produto em JPG)
+function reduzImagem(arq,lado,png){return new Promise(function(ok,erro){
+  if(!arq||!/^image\/(jpeg|png)$/.test(arq.type)){erro(new Error("tipo"));return}
+  var u=URL.createObjectURL(arq),im=new Image();
+  im.onload=function(){var e=Math.min(1,lado/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*e));c.height=Math.max(1,Math.round(im.height*e));var x=c.getContext("2d");if(!png){x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height)}x.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(png?c.toDataURL("image/png"):c.toDataURL("image/jpeg",.82))};
+  im.onerror=function(){URL.revokeObjectURL(u);erro(new Error("abrir"))};im.src=u})}
+document.addEventListener("change",function(ev){
+  var P=E.pedir,t=ev.target;if(!P||P.tela!=="proposta"||t.type!=="file"||!t.files||!t.files[0])return;
+  var logo=t.id==="pdLogo",k=t.getAttribute("data-fotoit");if(!logo&&k==null)return;
+  reduzImagem(t.files[0],logo?600:500,logo&&t.files[0].type==="image/png").then(function(d){
+    if(E.pedir!==P)return;if(logo){P.logo=d;P.logoVer=d}else if(P.itens[+k])P.itens[+k].foto=d;P.msg="";desenhaFicha()},
+    function(){$("#pdMsg").textContent="Não consegui usar esse arquivo. Envie uma imagem JPG ou PNG."});
+});
 function chamaBaba(corpo){
   return sb.auth.getSession().then(function(r){
     var ses=r.data&&r.data.session,tk=ses&&ses.access_token;if(!tk)throw new Error("entrar");
@@ -691,7 +713,7 @@ function chamaBaba(corpo){
 var ERRO_PEDIDO={entrar:"Sua entrada no painel venceu. Saia e entre de novo.",itens:"Confira os itens: cada um precisa de produto, quantidade e preço.",nota:"Escreva o que o cliente disse.",falha:"Não consegui agora. Pode ser que eu tenha chegado no limite de hoje; tente de novo daqui a pouco."};
 function fazPedido(){
   var P=E.pedir,id=P.id,antes=Object.assign({},P),corpo={pedido:P.pedido,obra:id};
-  if(P.pedido==="proposta"){corpo.itens=P.itens.map(function(i){return {desc:i.desc.trim(),qtd:valorDigitado(i.qtd),un:(i.un||"un").trim(),preco:valorDigitado(i.preco)}});corpo.pagamento=P.pagamento;corpo.entrega=P.entrega;corpo.validade=parseInt(P.validade,10)||10;corpo.obs=P.obs;corpo.empresa=(P.empresa||"").trim()}
+  if(P.pedido==="proposta"){corpo.itens=P.itens.map(function(i){return {desc:i.desc.trim(),qtd:valorDigitado(i.qtd),un:(i.un||"un").trim(),preco:valorDigitado(i.preco),foto:i.foto||null}});corpo.cor=P.cor||"";corpo.rodape=P.rodape||"";if(P.logo!==undefined)corpo.logo=P.logo;corpo.pagamento=P.pagamento;corpo.entrega=P.entrega;corpo.validade=parseInt(P.validade,10)||10;corpo.obs=P.obs;corpo.empresa=(P.empresa||"").trim()}
   else{corpo.nota=P.nota||"";corpo.canal=P.canal||"whatsapp";corpo.tom=P.tom||""}
   E.pedir=Object.assign({},P,{tela:"espera"});desenhaFicha();
   var volta=function(msg){if(!E.pedir||E.pedir.id!==id)return;E.pedir=antes.pedido==="proposta"?Object.assign(antes,{tela:"proposta",msg:msg}):antes.pedido==="objecao"&&!antes.texto?Object.assign(antes,{tela:"objecao",msg:msg}):Object.assign(antes,{tela:"erro",msg:msg});desenhaFicha()};
@@ -699,13 +721,13 @@ function fazPedido(){
     if(!E.pedir||E.pedir.id!==id)return;
     if(!r||!r.ok){volta(ERRO_PEDIDO[r&&r.erro]||ERRO_PEDIDO.falha);return}
     E.ev[id]=null;
-    if(antes.pedido==="proposta"){var o=E.porId[id];if(o)o.prop_valor=r.total;if(E.usuario)E.usuario.prop_dados={empresa:corpo.empresa||null};E.pedir={id:id,tela:"pronta",pedido:"proposta",numero:r.numero,total:r.total,url:r.url}}
+    if(antes.pedido==="proposta"){var o=E.porId[id];if(o)o.prop_valor=r.total;if(E.usuario)E.usuario.prop_dados=r.marca||{empresa:corpo.empresa||null,cor:corpo.cor||null,rodape:corpo.rodape||null,pronto:true};E.logoVer=antes.logo===null?null:antes.logoVer||E.logoVer||null;E.pedir={id:id,tela:"pronta",pedido:"proposta",numero:r.numero,total:r.total,url:r.url}}
     else E.pedir=Object.assign(antes,{tela:"texto",texto:r.texto,rotulo:r.rotulo,zap:r.zap||null,msg:"",ajusta:false});
     desenhaFicha();$("#folha").scrollTop=0;
   },function(e){volta(e&&e.message==="entrar"?ERRO_PEDIDO.entrar:"Sem conexão. Tente de novo.")});
 }
 document.addEventListener("click",function(ev){
-  var t=ev.target.closest("[data-pedir],[data-pedido],[data-refaz],[data-copia],[data-zap],[data-ajusta],[data-pdcanal],[data-pdtom],[data-maisit],[data-tirait],[data-gerapdf]");if(!t||!sb)return;
+  var t=ev.target.closest("[data-pedir],[data-pedido],[data-refaz],[data-copia],[data-zap],[data-ajusta],[data-pdcanal],[data-pdtom],[data-maisit],[data-tirait],[data-gerapdf],[data-aparencia],[data-tiralogo]");if(!t||!sb)return;
   var d=t.dataset,P=E.pedir;
   if("pedir" in d){
     E.ficha=d.pedir;
@@ -726,15 +748,21 @@ document.addEventListener("click",function(ev){
   if("zap" in d){window.open(String(P.zap).split("?")[0]+"?text="+encodeURIComponent($("#pdTexto").value),"_blank","noopener");return}
   if("maisit" in d){if(P.itens.length<40)P.itens.push(itemVazio());P.msg="";desenhaFicha();var ins=document.querySelectorAll('#pdItens [data-it="desc"]');if(ins.length)ins[ins.length-1].focus();return}
   if("tirait" in d){P.itens.splice(+d.tirait,1);desenhaFicha();return}
+  if("aparencia" in d){P.aparencia=true;desenhaFicha();return}
+  if("tiralogo" in d){P.logo=null;P.logoVer=null;desenhaFicha();return}
   if("gerapdf" in d){
     var its=P.itens.filter(function(i){return i.desc.trim()||i.qtd||i.preco});
     if(!its.length||its.some(function(i){return !i.desc.trim()||!valorDigitado(i.qtd)||!valorDigitado(i.preco)})){$("#pdMsg").textContent=ERRO_PEDIDO.itens;return}
     P.itens=its;fazPedido();return}
 });
-function novaProposta(id,direto){return {id:id,tela:"proposta",pedido:"proposta",direto:direto,itens:[itemVazio()],validade:"10",empresa:(E.usuario&&E.usuario.prop_dados&&E.usuario.prop_dados.empresa)||""}}
+function novaProposta(id,direto){
+  var m=(E.usuario&&E.usuario.prop_dados)||{},P={id:id,tela:"proposta",pedido:"proposta",direto:direto,itens:[itemVazio()],validade:"10",empresa:m.empresa||"",cor:m.cor||"",rodape:m.rodape||"",aparencia:!m.pronto,logoVer:E.logoVer||null};
+  if(m.logo&&!E.logoVer&&sb)sb.storage.from("midias").createSignedUrl(m.logo,3600).then(function(r){var u=r.data&&r.data.signedUrl;if(u){E.logoVer=u;if(E.pedir===P&&P.logo===undefined){P.logoVer=u;if(P.aparencia)desenhaFicha()}}},function(){});
+  return P}
 document.addEventListener("input",function(ev){
   var P=E.pedir,t=ev.target;if(!P||P.tela!=="proposta")return;
   if(t.hasAttribute("data-cd")){P[t.getAttribute("data-cd")]=t.value;return}
+  if(t.type==="file")return;
   if(!t.hasAttribute("data-it"))return;
   var lin=t.closest(".pd-item"),i=P.itens[+lin.getAttribute("data-k")];if(!i)return;
   i[t.getAttribute("data-it")]=t.value;
