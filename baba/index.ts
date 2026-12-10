@@ -809,6 +809,7 @@ async function prepara(p: Perfil, o: L.Obra | null, empresa: string, hoje: strin
   if (o) await registra(p.id, o.id, "baba", "internet", "Ficha de preparo enviada ao vendedor:\n" + t.slice(0, 1500));
   return envia(p.telefone, t.slice(0, 3500));
 }
+const quemVende = (p: Perfil) => `Vendedor: ${p.nome} (primeiro nome: ${String(p.nome).split(" ")[0]}). Empresa do vendedor: ${(p as any).prop_dados?.empresa || "não informada; não cite nome de empresa do vendedor, use só o primeiro nome dele"}. Vende: ${p.vende || "materiais de construção"}.`;
 /** Mensagem escrita para aquele cliente, com o histórico e a fase da obra. O tom muda com a situação (primeiro contato, retorno, reconquista) e o formato com o canal. */
 async function mensagemSobMedida(p: Perfil, o: L.Obra, pedido: string, hoje: string) {
   const n = L.norm(pedido), canal = /\blinkedin\b/.test(n) ? "linkedin" : /\be-?mail\b/.test(n) ? "email" : "whatsapp";
@@ -826,7 +827,7 @@ async function mensagemSobMedida(p: Perfil, o: L.Obra, pedido: string, hoje: str
     linkedin: "É para o LINKEDIN, para alguém que talvez não o conheça: no máximo 280 caracteres, tom profissional e leve, sem vender na primeira mensagem.",
   };
   const t = await claudeTexto(`Você escreve a mensagem que um vendedor vai mandar para um cliente. Devolva SÓ o texto, pronto para enviar, sem aspas e sem explicação. Tom de gente, cordial e direto, com uma pergunta no fim que peça resposta. Use o primeiro nome do contato se houver. Use o histórico e a fase da obra para a mensagem fazer sentido para esse cliente. Não prometa preço, prazo nem desconto e não invente fato. ${SIT[situacao]} ${FORMA[canal]} ${TOM}`,
-    [{ type: "text", text: `Vendedor: ${p.nome}. Vende: ${p.vende || "materiais de construção"}.\nPedido do vendedor: ${pedido}\n\nCliente:\n${dossie(o, hoje)}` }], undefined, canal === "email" ? 1800 : 1200);
+    [{ type: "text", text: `${quemVende(p)}\nPedido do vendedor: ${pedido}\n\nCliente:\n${dossie(o, hoje)}` }], undefined, canal === "email" ? 1800 : 1200);
   if (!t) return envia(p.telefone, "Não consegui escrever agora. Tenta de novo daqui a pouco.");
   const zap = canal === "whatsapp" ? L.linkZap(o, t) : null;
   await db.from("perfis").update({ cobrar: [{ t: `a mensagem que eu escrevi para a ${o.emp}`, d: hoje }] }).eq("id", p.id);
@@ -837,7 +838,7 @@ async function mensagemSobMedida(p: Perfil, o: L.Obra, pedido: string, hoje: str
 /** Roteiro de ligação para um cliente, a qualquer hora (não só na tarefa do dia). */
 async function roteiroLigacao(p: Perfil, o: L.Obra, pedido: string, hoje: string) {
   const t = await claudeTexto(`Você prepara o roteiro de uma ligação de um vendedor para um cliente. Escreva para WhatsApp, com estes rótulos em negrito de WhatsApp (*assim*) e nesta ordem: *Abertura* (a frase exata para começar, com o primeiro nome do contato), *Perguntas* (3 perguntas curtas, uma por linha começando com "• "), *Se ele disser* (a objeção mais provável desse cliente e a resposta em uma frase), *Fechamento* (a frase para combinar o próximo passo com data). No máximo 12 linhas. Use o histórico e a fase da obra; não prometa preço, prazo nem desconto e não invente fato. ${TOM}`,
-    [{ type: "text", text: `Vendedor: ${p.nome}. Vende: ${p.vende || "materiais de construção"}.\nPedido: ${pedido}\n\nCliente:\n${dossie(o, hoje)}` }], undefined, 1800);
+    [{ type: "text", text: `${quemVende(p)}\nPedido: ${pedido}\n\nCliente:\n${dossie(o, hoje)}` }], undefined, 1800);
   if (!t) return envia(p.telefone, "Não consegui montar o roteiro agora. Tenta de novo daqui a pouco.");
   p.conversa.ultima = o.id; await salvaConversa(p);
   return envia(p.telefone, `Roteiro para ligar para *${o.emp}*${o.tel ? " (" + o.tel + ")" : ""}:\n\n${t.slice(0, 1800)}\n\nDepois me conta como foi, que eu anoto.`);
