@@ -915,6 +915,9 @@ Regras: o preço unitário vem SÓ do que o vendedor disse ou da tabela de preç
   for (const [k, i] of itens.entries()) { const ant = (anterior?.itens || []).find((a) => a.foto && L.norm(a.desc) === L.norm(i.desc)) || (anterior?.itens?.length === itens.length ? anterior.itens[k] : null); if (ant?.foto) i.foto = ant.foto; }
   const curto = (x: unknown, n: number) => (x ? String(x).slice(0, n).trim() || null : null);
   const rasc: Rasc = { obra: o.id, itens: itens.length ? itens : anterior?.itens || [], pagamento: curto(r?.pagamento, 200) ?? anterior?.pagamento ?? null, entrega: curto(r?.entrega, 200) ?? anterior?.entrega ?? null, validade: +r?.validade > 0 && +r.validade <= 365 ? Math.round(+r.validade) : anterior?.validade ?? null, obs: curto(r?.obs, 300) ?? anterior?.obs ?? null };
+  const nt = L.norm(texto); // numa mudança, só mexe em desconto e frete se ele falou deles
+  if (anterior && r && !/descont|abat/.test(nt)) delete r.desconto;
+  if (anterior && r && !/frete|entrega/.test(nt)) delete r.frete;
   if (r && "desconto" in r) rasc.desconto = r.desconto && +r.desconto.v > 0 ? { tipo: r.desconto.tipo === "pct" ? "pct" : "valor", v: Math.round(+r.desconto.v * 100) / 100 } : null; else rasc.desconto = anterior?.desconto ?? null;
   if (r && "frete" in r) rasc.frete = +r.frete > 0 ? Math.round(+r.frete * 100) / 100 : null; else rasc.frete = anterior?.frete ?? null;
   rasc.blocos = { ...(anterior?.blocos || {}) }; for (const k of ["abertura", "sobre", "aceite"]) if (typeof r?.blocos?.[k] === "boolean") rasc.blocos[k] = r.blocos[k];
