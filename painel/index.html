@@ -68,8 +68,8 @@ body:not(.fora) #entrada{display:none}
 </section>
 
 <style>
-.app{max-width:720px;margin:0 auto;min-height:100%;display:flex;flex-direction:column}
-body.largo .app{max-width:1320px}
+.app{max-width:1320px;margin:0 auto;min-height:100%;display:flex;flex-direction:column}
+main{width:100%;max-width:760px;margin:0 auto}body.media main{max-width:1040px}body.largo main{max-width:none}
 .topo{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 16px 0;border-bottom:1px solid var(--lin)}
 .topo-l{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .topo .bt{padding:8px 13px;min-height:44px}.tarefa .temp,.cartao .temp{align-self:flex-start;margin-left:0}
@@ -252,8 +252,7 @@ details.grupo .linha{background:var(--bg)}
 @media (min-width:1100px){
   .folha-fundo{left:auto;width:500px;background:none;align-items:stretch;box-shadow:-10px 0 30px rgba(0,0,0,.14)}
   .folha{max-height:100%;height:100%;border-radius:0;border-left:1px solid var(--lin);max-width:none}
-  body.com-folha .app{margin-left:max(0px,calc((100vw - 500px - 720px)/2));margin-right:500px}
-  body.com-folha.largo .app{margin-left:0;max-width:calc(100vw - 500px)}
+  body.com-folha .app{margin-left:0;margin-right:500px;max-width:calc(100vw - 500px)}
 }
 </style>
 <div class="folha-fundo" id="fundo" hidden><div class="folha" id="folha" role="dialog" aria-modal="true" aria-labelledby="folhaTitulo"></div></div>
@@ -738,9 +737,9 @@ function desenha(){
   if(!E.carregou)return;
   if(E.rotaAnt!==r){if(E.rotaAnt)window.scrollTo(0,0);E.rotaAnt=r}
   var foco=document.activeElement&&document.activeElement.id==="fBusca";
-  document.body.classList.toggle("largo",r==="funil"||r==="mapa");
+  document.body.classList.toggle("largo",r==="funil"||r==="mapa");document.body.classList.toggle("media",r==="obras");
   if(r==="mapa"){if(!$("#mapa")){$("#tela").innerHTML=telaMapa()}montaMapa();return}
-  if(E.mapa){guardaVista();E.mapa.remove();E.mapa=null}
+  if(E.mapa){guardaVista();try{E.mapa.stop();E.mapa.off();E.mapa.remove()}catch(e){}E.mapa=null}
   var kb=$("#kanban"),rol=kb?kb.scrollLeft:0;
   $("#tela").innerHTML=r==="obras"?telaObras():r==="funil"?telaFunil():telaHoje();
   kb=$("#kanban");if(kb&&rol)kb.scrollLeft=rol;
@@ -796,7 +795,7 @@ function montaMapa(){
   buscaMapa();
   carregaLeaflet(function(){
     var el=$("#mapa");if(!el||rota()!=="mapa")return;
-    if(E.mapa){guardaVista();E.mapa.remove();E.mapa=null}
+    if(E.mapa){guardaVista();try{E.mapa.stop();E.mapa.off();E.mapa.remove()}catch(e){}E.mapa=null}
     var Lf=window.L,m=Lf.map(el,{scrollWheelZoom:true}).setView(E.vista?E.vista.c:[-19.92,-43.94],E.vista?E.vista.z:12);E.mapa=m;
     Lf.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'+(temPub()?' · Obras: PBH e Receita Federal, dados abertos':'')}).addTo(m);
     var pts=[],nCli=0,nAprox=0,semLugar=0,nPub=0,tenho={};
@@ -818,7 +817,7 @@ function montaMapa(){
         .bindPopup('<div class="pop"><b>'+esc(o.emp||"(sem nome)")+'</b><br>Cliente '+t.t+': '+esc(t.m)+'<br>'+esc(rot(o.st))+(o.prox?' · '+esc(verbo(acaoDe(o)))+' '+esc(dataFalada(o.prox)):' · sem data marcada')+(g.aprox?'<small>Posição aproximada, pelo bairro ('+esc(String(o.bai||"").split(/[;\/]/)[0])+').</small>':'')+'<button type="button" class="bt pri" data-abre="'+esc(o.id)+'">Abrir ficha</button></div>');
     });
     if(!pts.length&&f!=="nao")(E.pub||[]).slice(0,300).forEach(function(o){pts.push([o.lat,o.lng])});
-    if(!E.vista&&pts.length){try{m.fitBounds(pts,{padding:[30,30],maxZoom:14})}catch(e){}}
+    if(!E.vista&&pts.length){try{m.fitBounds(pts,{padding:[30,30],maxZoom:14,animate:false})}catch(e){}}
     m.on('moveend',guardaVista);
     var c=$("#mpConta");if(c)c.textContent=nCli+(nCli===1?" cliente":" clientes")+" no mapa"+(nPub?" · "+nPub+(nPub===1?" obra de base pública":" obras de base pública"):"");
     var n=$("#mpNota");if(n)n.textContent=[(nAprox?nAprox+" clientes estão no centro do bairro, porque não têm o ponto exato. Para marcar o ponto, mande a localização do cliente para a Babá.":""),(semLugar?semLugar+" clientes ficaram fora do mapa por falta de bairro ou endereço que eu reconheça.":""),(temPub()?"Obras de base pública: "+(emBH()?"Prefeitura de Belo Horizonte"+(E.pubMes?" (arquivo de "+E.pubMes+")":"")+(cidadesDe().length>1?" e Receita Federal (CNO) nas outras cidades":""):"Receita Federal, Cadastro Nacional de Obras")+". Aparecem as de 800 m² ou mais que têm ponto no cadastro, até mil.":"")].filter(Boolean).join(" ");
