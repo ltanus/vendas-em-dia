@@ -705,3 +705,50 @@ export function previsao(props: Prop[], vendas: Venda[], de: string, ate: string
   }
   return { fechado, aberto, previsto: Math.round(previsto), pessimista, otimista: aberto, n, vencidas };
 }
+
+// ---------- gastos de trabalho: o que o vendedor gasta para trabalhar (combustível, almoço, pedágio...) e os custos fixos do mês
+export const CATS: Record<string, string> = { combustivel: "Combustível", alimentacao: "Alimentação", pedagio: "Pedágio e estacionamento", veiculo: "Veículo", celular: "Celular e internet", material: "Material e amostras", viagem: "Hospedagem e viagem", outros: "Outros" };
+const CAT_RE: [string, RegExp][] = [
+  ["combustivel", /\b(gasolina|combustivel|abasteci\w*|abastecer|abastecimento|etanol|alcool|diesel|gnv|posto)\b/],
+  ["pedagio", /\b(pedagio|pedagios|estacionamento|estacionei|zona azul|rotativo|parquimetro|faixa azul)\b/],
+  ["alimentacao", /\b(almoco|almocei|almocar|jantar|jantei|janta|lanche|lanchei|cafe|restaurante|refeicao|comida|marmita|padaria|agua)\b/],
+  ["veiculo", /\b(oficina|mecanico|troca de oleo|oleo|pneu|pneus|revisao|lavagem|lava jato|lavajato|lava a jato|seguro|ipva|licenciamento|parcela do carro|prestacao do carro|manutencao|borracheiro|multa|bateria|alinhamento|balanceamento)\b/],
+  ["celular", /\b(celular|internet|chip|recarga|plano de dados|conta do telefone|telefonia)\b/],
+  ["viagem", /\b(hotel|pousada|hospedagem|passagem|passagens|onibus|aviao|uber|taxi|corrida|viagem|diaria)\b/],
+  ["material", /\b(material|amostra|amostras|pasta|catalogo|catalogos|caneta|impressao|impressoes|xerox|cartao de visita|cartoes de visita|brinde|brindes|uniforme|papelaria|mostruario)\b/],
+];
+export function categoriaGasto(texto: string): string { const t = norm(texto); for (const [c, re] of CAT_RE) if (re.test(t)) return c; return "outros"; }
+const VERBO_GASTO = /\b(gastei|gasto de|gastos de|paguei|pago|custou|custa|comprei|despesa|abasteci|almocei|jantei|lanchei|estacionei|sai por|saiu por|ficou em)\b/;
+const MENSAL = /\b(por mes|ao mes|a cada mes|todo mes|todos os meses|mensal|mensais|mensalidade|por mês)\b/;
+/** Valor de um gasto: aceita "200", "45,90", "R$ 85", "1.200", "2 mil". Ignora telefone, data e horário. */
+export function valorGasto(texto: string): number | null {
+  const v = achaValor(texto); if (v) return v;
+  const t = norm(texto).replace(/\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, " ").replace(/\b\d{1,2}\s*(h|hs|hrs|horas?)\b/g, " ").replace(/\b\d{1,2}:\d{2}\b/g, " ").replace(/\b(20\d{2})\b/g, " ").replace(/\b\d{1,3}\s*(dias?|semanas?|meses|anos?|km|litros?|l|%)\b/g, " ");
+  const m = t.match(/(?:^|[^\d.,])(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d{1,5}(?:[.,]\d{1,2})?)(?![\d.,]*\d)/);
+  if (!m) return null;
+  let x = m[1]; x = /^\d{1,3}(\.\d{3})+(,\d+)?$/.test(x) ? x.replace(/\./g, "").replace(",", ".") : x.replace(",", ".");
+  const n = parseFloat(x); return isFinite(n) && n >= 1 && n <= 50000 ? Math.round(n * 100) / 100 : null;
+}
+/** A frase é um gasto de trabalho? Devolve valor, categoria, descrição curta e se é custo fixo (todo mês). */
+export function achaGasto(texto: string): { valor: number; categoria: string; descricao: string; fixo: boolean } | null {
+  const t = norm(texto);
+  if (!t || t.length > 180 || /\?\s*$/.test(texto.trim())) return null;
+  if (/\b(proposta|orcamento|pedido|venda|vendi|fechei|fechou|cliente|construtora|obra)\b/.test(t) && !VERBO_GASTO.test(t)) return null;
+  if (/\d{4,5}[- ]?\d{4}\b/.test(t) || /\d{8,}/.test(t.replace(/[.,]/g, ""))) return null; // tem telefone: é contato, não gasto
+  const cat = categoriaGasto(t), temVerbo = VERBO_GASTO.test(t), fixo = MENSAL.test(t);
+  if (!temVerbo && !fixo && (cat === "outros" || t.length > 70 || cat === "celular")) return null;
+  const valor = valorGasto(texto); if (!valor) return null;
+  const descricao = texto.trim().replace(/\s+/g, " ").replace(/^(eu\s+)?(gastei|paguei|comprei)\s+/i, "").slice(0, 90);
+  return { valor, categoria: cat, descricao, fixo };
+}
+export type Gasto = { valor: number; data: string; categoria: string };
+export type Fixo = { valor: number; categoria: string; desde: string; ate?: string | null; nome?: string };
+/** Soma os gastos de um período: lançamentos mais os custos fixos, contados uma vez em cada mês em que estavam ativos. */
+export function somaGastos(gastos: Gasto[], fixos: Fixo[], de: string, ate: string) {
+  const porCat: Record<string, number> = {}; let variavel = 0, fixo = 0, n = 0;
+  for (const g of gastos) if (g.data >= de && g.data <= ate) { variavel += +g.valor; n++; porCat[g.categoria] = (porCat[g.categoria] || 0) + +g.valor; }
+  for (let m = de.slice(0, 7); m <= ate.slice(0, 7); m = somaMeses(m + "-01", 1).slice(0, 7)) {
+    for (const f of fixos) if (f.desde.slice(0, 7) <= m && (!f.ate || f.ate.slice(0, 7) >= m)) { fixo += +f.valor; porCat[f.categoria] = (porCat[f.categoria] || 0) + +f.valor; }
+  }
+  return { variavel, fixo, total: variavel + fixo, porCat, n };
+}
