@@ -1705,6 +1705,14 @@ async function recebe(msg: any) {
   const texto = String(msg.text?.body ?? msg.interactive?.button_reply?.title ?? msg.button?.text ?? msg.image?.caption ?? msg.video?.caption ?? msg.document?.caption ?? "").trim();
   const { error } = await db.from("wa_mensagens").insert({ telefone: tel, direcao: "entrada", tipo: msg.type || "?", corpo: texto || null, wa_id: msg.id });
   if (error) return; // mensagem repetida (a Meta reenvia quando não recebe resposta a tempo)
+  // proteção contra robô: atendimento automático de outra empresa responde a tudo e vira conversa sem fim.
+  // Gente não manda mais de 18 mensagens em 3 minutos nem 80 em uma hora: passou disso, a Babá fica em silêncio.
+  if (!/^55\d{2}90000000\d$/.test(tel)) {
+    const desde = (min: number) => new Date(Date.now() - min * 60e3).toISOString();
+    const { count: c2 } = await db.from("wa_mensagens").select("id", { count: "exact", head: true }).eq("telefone", tel).eq("direcao", "entrada").gt("criado_em", desde(3));
+    const { count: c60 } = (c2 || 0) > 18 ? { count: 0 } : await db.from("wa_mensagens").select("id", { count: "exact", head: true }).eq("telefone", tel).eq("direcao", "entrada").gt("criado_em", desde(60));
+    if ((c2 || 0) > 18 || (c60 || 0) > 80) { console.error("silêncio: excesso de mensagens de", tel.slice(-4)); return; }
+  }
   const chave = L.chaveTel(tel);
   const { data: p } = await db.from("perfis").select("id,nome,telefone,hora_manha,conversa,ultima_msg_em,dias_trabalho,meta_dia,vende,regiao,partida,chegada,meses_compra,insistencia,cobrar,combinados,etapas,gestor,pedido_gestor").eq("telefone_chave", chave).maybeSingle();
   if (!p) return cadastro(tel, chave, texto, msg.type === "text");
