@@ -63,6 +63,24 @@ export function achaData(texto: string, hoje: string): string | null {
       return iso;
     }
   }
+  // mês escrito: "em fevereiro", "fevereiro/2027", "15 de março", "fim de abril", "02/2027"
+  const MES_NOME = "janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro", MES_CURTO = "jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez";
+  const ANO = "(?:\\s*\\/\\s*|\\s+de\\s+|\\s+)(20\\d{2})";
+  let mes = 0, ano = 0, diaM = 0;
+  if ((m = t.match(new RegExp(`\\b(?:(\\d{1,2})\\s+de\\s+)?(${MES_NOME})\\b(?:${ANO})?`)))) {
+    const semContexto = m[2] === "marco" && !m[1] && !m[3] && !/\b(em|de|para|pra|ate|no|desde)\s+marco\b/.test(t); // "Marco" também é nome de gente
+    if (!semContexto) { mes = MES_NOME.split("|").indexOf(m[2]) + 1; diaM = m[1] ? +m[1] : 0; ano = m[3] ? +m[3] : 0; }
+  }
+  if (!mes && (m = t.match(new RegExp(`\\b(?:em|para|pra|ate)\\s+(${MES_CURTO})\\b\\.?(?!\\s+d[eao]s?\\b)(?:${ANO})?`)))) { mes = MES_CURTO.split("|").indexOf(m[1]) + 1; ano = m[2] ? +m[2] : 0; }
+  if (!mes && (m = t.match(new RegExp(`\\b(${MES_CURTO})\\s*\\/\\s*(20\\d{2}|\\d{2})\\b`)))) { mes = MES_CURTO.split("|").indexOf(m[1]) + 1; ano = +m[2] < 100 ? 2000 + +m[2] : +m[2]; }
+  if (!mes && (m = t.match(/\b(0?[1-9]|1[0-2])\s*\/\s*(20\d{2})\b/))) { mes = +m[1]; ano = +m[2]; }
+  if (mes) {
+    if (!diaM) diaM = /\b(fim|final|finalzinho)\s+d[eo]\b/.test(t) ? 25 : /\b(meio|meados|metade)\s+d[eo]\b/.test(t) ? 15 : 1;
+    const monta = (a: number) => `${a}-${String(mes).padStart(2, "0")}-${String(Math.min(diaM, 28)).padStart(2, "0")}`;
+    let iso = monta(ano || +hoje.slice(0, 4));
+    if (!ano && iso <= hoje) iso = iso.slice(0, 7) === hoje.slice(0, 7) && diaM === 1 ? somaDias(hoje, 7) : monta(+hoje.slice(0, 4) + 1); // "em dezembro", dito em dezembro: daqui a uma semana
+    if (iso > hoje) return iso;
+  }
   if (/\bdepois de amanha\b/.test(t)) return somaDias(hoje, 2);
   if (/\bamanha\b/.test(t)) return somaDias(hoje, 1);
   if ((m = t.match(/\b(\d{1,3})\s*(dias?|semanas?|mes|meses|anos?)\b/))) {

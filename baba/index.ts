@@ -577,6 +577,14 @@ async function acaoNaTarefa(p: Perfil, it: string, texto: string, hoje: string) 
     const campos: Record<string, unknown> = { ult: hoje, prox: null, acao: null, acao_nota: null, tentativas: 0, adiamentos: 0 };
     if (k === "proposta" && o.st !== "Cliente" && o.st !== "Em negociação") campos.st = "Proposta enviada"; else if ((o.st || "Prospecção") === "Prospecção") campos.st = "Contato feito";
     await altera(p, o, campos, "Feito: " + L.ACOES[k] + (o.acao_nota ? ` (${o.acao_nota})` : ""), hoje);
+    const jaDisse = L.achaData(texto, hoje);
+    if (jaDisse && jaDisse > hoje) { // "feito, mas retornar em fevereiro": já disse quando volta, não precisa perguntar
+      const nova = dia(p, jaDisse), passo = L.achaAcao(texto) || (o.tel ? "mensagem" : "visita");
+      await altera(p, o, { prox: nova, acao: passo, acao_nota: L.notaDoTexto(texto) }, `Próximo passo: ${L.ACOES[passo].toLowerCase()} em ${L.br(nova)}`, hoje);
+      c.feitas = (c.feitas || 0) + 1; await salvaConversa(p);
+      await envia(p.telefone, `${L.anima("feito", c.feitas)} ${L.metaFalada(c.feitas, p.meta_dia)}\n\nPróximo passo com *${o.emp}*: *${L.ACOES[passo].toLowerCase()} ${L.dataFalada(nova, hoje)}*. Eu te lembro.`);
+      return avanca(p, hoje);
+    }
     const s = L.sugerePasso(k, String(campos.st || o.st || ""), hoje, !!o.tel, p.combinados); s.data = dia(p, s.data);
     c.feitas = (c.feitas || 0) + 1; c.aguarda = "proximo"; c.obra = o.id; c.depoisAvanca = true; c.sug = s;
     await salvaConversa(p);
@@ -1686,7 +1694,20 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
     if (o) {
       const r = await anotaEm(p, o, texto, hoje, null, guardado);
       await guardaExtra(o);
-      return envia(p.telefone, (r.tel ? `Guardei o telefone de *${o.emp}*.` : `Anotei em *${o.emp}*.`) + " E essa tarefa, como ficou?", BT_TAREFA);
+      // contou como foi e já disse quando volta ("a obra está na alvenaria, novo contato em fevereiro"):
+      // a tarefa está resolvida e o retorno marcado, sem perguntar de novo
+      const volta = L.achaData(texto, hoje);
+      const ehPrazoDaObra = !!extraObra?.entrega || /\b(entrega|entregar|entregam|fica pronta|termina|terminam|conclusao|inaugura|previsao|habite)\b/.test(L.norm(texto)); // data de entrega da obra não é data de retorno
+      if (volta && volta > hoje && !o.pessoal && !ehPrazoDaObra && !/\?\s*$/.test(texto.trim())) {
+        const nova = dia(p, volta), k = L.acaoDe(o), passo = L.achaAcao(texto) || (o.tel ? "mensagem" : "visita");
+        const campos: Record<string, unknown> = { ult: hoje, prox: nova, acao: passo, acao_nota: L.notaDoTexto(texto) || texto.trim().slice(0, 90), tentativas: 0, adiamentos: 0 };
+        if ((o.st || "Prospecção") === "Prospecção") campos.st = "Contato feito";
+        await altera(p, o, campos, `Feito: ${L.ACOES[k]}. Próximo passo: ${L.ACOES[passo].toLowerCase()} em ${L.br(nova)}`, hoje);
+        c.feitas = (c.feitas || 0) + 1; await salvaConversa(p);
+        await envia(p.telefone, `Anotei em *${o.emp}* e dei essa tarefa como feita. Próximo passo: *${L.ACOES[passo].toLowerCase()} ${L.dataFalada(nova, hoje)}*. Eu te lembro.\n\n${L.metaFalada(c.feitas, p.meta_dia)}`.trim());
+        return avanca(p, hoje);
+      }
+      return envia(p.telefone, (r.tel ? `Guardei o telefone de *${o.emp}*.` : `Anotei em *${o.emp}*.`) + " E essa tarefa, como ficou?\n\nSe já resolveu, diga *feito*. Se é para voltar depois, me diga quando (_em fevereiro_, _15 dias_, _sexta_).", BT_TAREFA);
     }
   }
   // pergunta que ninguém entendeu não vira cliente
