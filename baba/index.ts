@@ -1800,6 +1800,20 @@ async function recebe(msg: any) {
       return;
     }
   }
+  // robô se repete: a mesma frase longa 3 vezes em 10 minutos não é gente. E cadastro que não termina em 15 mensagens também não.
+  if (!/^55\d{2}90000000\d$/.test(tel)) {
+    const dezMin = new Date(Date.now() - 10 * 60e3).toISOString();
+    const { count: iguais } = texto.length >= 25 ? await db.from("wa_mensagens").select("id", { count: "exact", head: true }).eq("telefone", tel).eq("direcao", "entrada").eq("corpo", texto).gt("criado_em", dezMin) : { count: 0 };
+    const { data: pf } = await db.from("perfis").select("criado_em").eq("telefone_chave", L.chaveTel(tel)).maybeSingle();
+    const novo = !pf || Date.now() - new Date(pf.criado_em).getTime() < 48 * 3600e3;
+    const { count: noCadastro } = !pf ? await db.from("wa_mensagens").select("id", { count: "exact", head: true }).eq("telefone", tel).eq("direcao", "entrada").gt("criado_em", new Date(Date.now() - 24 * 3600e3).toISOString()) : { count: 0 };
+    const pareceRobo = /\b(digite|escolha uma das opcoes|opcoes apresentadas|numero de protocolo|atendimento automatico|para falar com um atendente|menu principal|frases mais curtas)\b/.test(L.norm(texto));
+    if ((iguais || 0) >= 3 || (noCadastro || 0) > 15 || (novo && pareceRobo && (iguais || 0) >= 2)) {
+      console.error("robô:", tel.slice(-4), iguais, noCadastro);
+      if (novo) await bloqueia(tel, (iguais || 0) >= 2 ? "mensagem repetida (atendimento automático)" : "cadastro sem fim (atendimento automático)");
+      return; // cliente antigo que se repetiu: só não respondo a esta
+    }
+  }
   const chave = L.chaveTel(tel);
   const { data: p } = await db.from("perfis").select("id,nome,telefone,hora_manha,conversa,ultima_msg_em,dias_trabalho,meta_dia,vende,regiao,partida,chegada,meses_compra,insistencia,cobrar,combinados,etapas,gestor,pedido_gestor").eq("telefone_chave", chave).maybeSingle();
   if (!p) return cadastro(tel, chave, texto, msg.type === "text");
