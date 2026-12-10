@@ -1228,7 +1228,7 @@ async function perguntaPrevisao(id: string, tel: string) {
   const c = (pf?.conversa as Record<string, any>) || {};
   if (!pf || c.aguarda || (c.atual && !c.pausada) || c.tri) return;
   const hoje = L.hojeSP();
-  const { data: v } = await db.from("vendas").select("id,cliente,valor").eq("dono", id).eq("origem", "a confirmar").gte("data", L.somaDias(hoje, -3)).order("criado_em", { ascending: false }).limit(1).maybeSingle();
+  const { data: v } = await db.from("vendas").select("id,cliente,valor").eq("dono", id).eq("origem", "a confirmar").gte("data", L.somaDias(hoje, -3)).lt("criado_em", new Date(Date.now() - 10 * 60e3).toISOString()).order("criado_em", { ascending: false }).limit(1).maybeSingle(); // nos primeiros minutos a pergunta já foi feita no parabéns
   if (v) {
     await db.from("perfis").update({ conversa: { ...c, aguarda: "venda_valor", venda: v.id } }).eq("id", id);
     return envia(tel, +v.valor > 0 ? `Sobre a venda para *${v.cliente}*: fechou pelos ${L.dinheiro(+v.valor)} da proposta? Responda *sim* ou me diga o valor.` : `Sobre a venda para *${v.cliente}*: fechou por quanto? Assim eu somo no seu faturamento. Se não quiser dizer, responda *pular*.`);
@@ -1480,10 +1480,12 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
 
   let n0 = L.norm(texto).replace(/[.!]+$/g, "");
   // só um valor, logo depois de fechar uma venda: é o valor dela, mesmo com tarefa aberta
-  if (!c.aguarda && !it && texto.length <= 40 && L.achaValor(texto, true) && !L.achaData(texto, hoje)) {
-    const { data: v } = await db.from("vendas").select("id,cliente,obra").eq("dono", p.id).eq("origem", "a confirmar").gt("criado_em", new Date(Date.now() - 30 * 60e3).toISOString()).order("criado_em", { ascending: false }).limit(1).maybeSingle();
-    if (v) {
-      const valor = L.achaValor(texto, true)!;
+  if (!c.aguarda && !it && /\b(quanto (eu )?(ja )?(vendi|fechei|faturei)|quanto (eu )?tenho (pra|para) fechar|minha previsao|meu faturamento|previsao de (vendas|faturamento))\b/.test(n0)) return previsaoFalada(p, hoje);
+  const soSim = SIM.test(n0) && (!it || it === "comecar");
+  if (!c.aguarda && ((!it && texto.length <= 40 && L.achaValor(texto, true) && !L.achaData(texto, hoje)) || soSim)) {
+    const { data: v } = await db.from("vendas").select("id,cliente,obra,valor").eq("dono", p.id).eq("origem", "a confirmar").gt("criado_em", new Date(Date.now() - 30 * 60e3).toISOString()).order("criado_em", { ascending: false }).limit(1).maybeSingle();
+    if (v && (!soSim || +v.valor > 0)) {
+      const valor = soSim ? +v.valor : L.achaValor(texto, true)!;
       await db.from("vendas").update({ valor, origem: "whatsapp" }).eq("id", v.id);
       if (v.obra) await registra(p.id, v.obra, "baba", "acao", "Venda registrada: " + L.dinheiro(valor));
       const ini = hoje.slice(0, 8) + "01", { props, vendas } = await dadosPrevisao(p.id), m = L.previsao(props, vendas, ini, L.somaDias(L.somaMeses(ini, 1), -1), hoje);
