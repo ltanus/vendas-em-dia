@@ -1542,6 +1542,29 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
   let forcado: string | null = null, extraObra: { entrega: string | null; unidades: number | null } | null = null, tipoIA: string | null = null;
 
   let n0 = L.norm(texto).replace(/[.!]+$/g, "");
+  // respondeu se quer o controle de gastos
+  if (c.aguarda === "quer_gastos") {
+    delete c.aguarda; const quer = it === "comecar" || SIM.test(n0) || /^(quero|sim quero|pode|claro que sim)\b/.test(n0), nao = it === "nada" || /^(nao|n|nao quero|agora nao|depois)$/.test(n0);
+    if (quer || nao) {
+      if (quer) c.aguarda = "gastos_fixos";
+      await db.from("perfis").update({ quer_gastos: quer, conversa: c }).eq("id", p.id);
+      return envia(p.telefone, quer ? "Combinado. A partir de agora, é só me mandar: _200 de gasolina_, _almoço 45_, ou a foto do cupom.\n\nUma pergunta para começar certo: você tem algum *custo fixo* de trabalho todo mês, como celular, internet ou seguro do carro? Me diga quais e quanto (_celular 120, seguro 310_), ou responda *nenhum*." : "Tudo bem, não anoto. Se mudar de ideia, é só me mandar um gasto que eu começo.");
+    }
+    await salvaConversa(p);
+  }
+  // custos fixos, ditos de uma vez
+  if (c.aguarda === "gastos_fixos") {
+    delete c.aguarda; await salvaConversa(p);
+    if (it === "nada" || /^(nenhum|nenhuma|nao tenho|nao|n|nada)$/.test(n0)) return envia(p.telefone, "Sem problema. Quando tiver um gasto, é só me mandar.");
+    const itens = texto.split(/[,;\n]|\s+e\s+(?=[a-zà-ú])/i).map((x) => x.trim()).filter(Boolean), feitos: string[] = [];
+    for (const item of itens.slice(0, 8)) {
+      const valor = L.valorGasto(item); if (!valor) continue;
+      const cat = L.categoriaGasto(item), nome = nomeFixo(item, cat);
+      await db.from("custos_fixos").insert({ dono: p.id, nome, categoria: cat, valor, desde: hoje });
+      feitos.push(`${nome}: ${L.dinheiro(valor)}`);
+    }
+    if (feitos.length) return envia(p.telefone, `Anotei ${feitos.length === 1 ? "o seu custo fixo" : "os seus custos fixos"}, todo mês:\n• ${feitos.join("\n• ")}\n\nEu somo sozinha a cada mês. Para tirar um, diga _cancelei_ e o nome.`);
+  }
   // só um valor, logo depois de fechar uma venda: é o valor dela, mesmo com tarefa aberta
   if (!c.aguarda && !it && /\b(quanto (eu )?(ja )?(vendi|fechei|faturei)|quanto (eu )?tenho (pra|para) fechar|minha previsao|meu faturamento|previsao de (vendas|faturamento))\b/.test(n0)) return previsaoFalada(p, hoje);
   if (!c.aguarda && /\b(gasto|despesa|lancamento|custo)\b/.test(n0) && (await mexeNoUltimoGasto(p, texto, n0))) return;
@@ -1768,29 +1791,6 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
     }
     await salvaConversa(p);
     if (it === "nada" || /^(nenhuma|nao fiz|nao|nada)$/.test(n0)) return envia(p.telefone, "Sem problema. Amanhã a gente começa por elas. Descansa!");
-  }
-  // respondeu se quer o controle de gastos
-  if (c.aguarda === "quer_gastos") {
-    delete c.aguarda; const quer = it === "comecar" || SIM.test(n0) || /^(quero|sim quero|pode|claro que sim)\b/.test(n0), nao = it === "nada" || /^(nao|n|nao quero|agora nao|depois)$/.test(n0);
-    if (quer || nao) {
-      if (quer) c.aguarda = "gastos_fixos";
-      await db.from("perfis").update({ quer_gastos: quer, conversa: c }).eq("id", p.id);
-      return envia(p.telefone, quer ? "Combinado. A partir de agora, é só me mandar: _200 de gasolina_, _almoço 45_, ou a foto do cupom.\n\nUma pergunta para começar certo: você tem algum *custo fixo* de trabalho todo mês, como celular, internet ou seguro do carro? Me diga quais e quanto (_celular 120, seguro 310_), ou responda *nenhum*." : "Tudo bem, não anoto. Se mudar de ideia, é só me mandar um gasto que eu começo.");
-    }
-    await salvaConversa(p);
-  }
-  // custos fixos, ditos de uma vez
-  if (c.aguarda === "gastos_fixos") {
-    delete c.aguarda; await salvaConversa(p);
-    if (it === "nada" || /^(nenhum|nenhuma|nao tenho|nao|n|nada)$/.test(n0)) return envia(p.telefone, "Sem problema. Quando tiver um gasto, é só me mandar.");
-    const itens = texto.split(/[,;\n]|\s+e\s+(?=[a-zà-ú])/i).map((x) => x.trim()).filter(Boolean), feitos: string[] = [];
-    for (const item of itens.slice(0, 8)) {
-      const valor = L.valorGasto(item); if (!valor) continue;
-      const cat = L.categoriaGasto(item), nome = nomeFixo(item, cat);
-      await db.from("custos_fixos").insert({ dono: p.id, nome, categoria: cat, valor, desde: hoje });
-      feitos.push(`${nome}: ${L.dinheiro(valor)}`);
-    }
-    if (feitos.length) return envia(p.telefone, `Anotei ${feitos.length === 1 ? "o seu custo fixo" : "os seus custos fixos"}, todo mês:\n• ${feitos.join("\n• ")}\n\nEu somo sozinha a cada mês. Para tirar um, diga _cancelei_ e o nome.`);
   }
   // valor, data e chance de uma proposta
   if ((c.aguarda === "prop" || c.aguarda === "prop_chance") && c.obra) {
