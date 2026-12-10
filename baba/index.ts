@@ -1707,6 +1707,8 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
         await envia(p.telefone, `Anotei em *${o.emp}* e dei essa tarefa como feita. Próximo passo: *${L.ACOES[passo].toLowerCase()} ${L.dataFalada(nova, hoje)}*. Eu te lembro.\n\n${L.metaFalada(c.feitas, p.meta_dia)}`.trim());
         return avanca(p, hoje);
       }
+      // contou o que aconteceu ("conversei com o engenheiro, ele gostou"), sem data: a tarefa foi feita; falta só combinar o próximo passo
+      if (L.ehRelato(texto) && !o.pessoal && !ehPrazoDaObra && !/\?\s*$/.test(texto.trim())) return acaoNaTarefa(p, "feito", "", hoje);
       return envia(p.telefone, (r.tel ? `Guardei o telefone de *${o.emp}*.` : `Anotei em *${o.emp}*.`) + " E essa tarefa, como ficou?\n\nSe já resolveu, diga *feito*. Se é para voltar depois, me diga quando (_em fevereiro_, _15 dias_, _sexta_).", BT_TAREFA);
     }
   }
