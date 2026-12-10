@@ -651,3 +651,57 @@ export function ruaNumeros(ender: string | null | undefined): { rua: string; num
   const nums = ((partes.slice(1).join(",").match(/\b\d{1,5}\b/g) || []) as string[]).concat((partes[0].match(/\s(\d{1,5})\b/g) || []).map((x) => x.trim()));
   return { rua, nums: [...new Set(nums)] };
 }
+
+// ---------- previsão de vendas: valor da proposta, chance e data esperada
+export const CHANCE: Record<string, number> = { alta: 0.8, media: 0.5, baixa: 0.2 };
+export const CHANCE_NOME: Record<string, string> = { alta: "quase certo", media: "meio a meio", baixa: "difícil" };
+/** Valor em reais dito de qualquer jeito: "R$ 12.500,00", "80 mil", "12k", "1,2 milhão", "350.000". Com `solto`, aceita número puro a partir de 100. */
+export function achaValor(texto: string, solto = false): number | null {
+  const t = " " + norm(texto).replace(/r\$\s*/g, "r$") + " ";
+  const num = (s: string) => { // "12.500,00" -> 12500 ; "1,2" -> 1.2 ; "12.5" (milhar incompleto) -> 12.5
+    let x = s.trim();
+    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(x)) x = x.replace(/\./g, "").replace(",", ".");
+    else x = x.replace(",", ".");
+    const n = parseFloat(x); return isFinite(n) ? n : NaN;
+  };
+  let m: RegExpMatchArray | null;
+  if ((m = t.match(/(?:r\$)?(\d[\d.,]*)\s*(milhoes|milhao|mi|mm)\b/))) { const n = num(m[1]); if (n > 0) return Math.round(n * 1e6); }
+  if ((m = t.match(/(?:r\$)?(\d[\d.,]*)\s*(mil|k)\b(?:\s+e\s+(\d{1,3})\b)?/))) { const n = num(m[1]); if (n > 0) return Math.round(n * 1000 + (m[3] ? +m[3] : 0)); }
+  if ((m = t.match(/r\$(\d[\d.,]*)/)) || (m = t.match(/\b(\d[\d.,]*)\s*(?:reais|real|conto|contos)\b/))) { const n = num(m[1].replace(/[.,]$/, "")); if (n > 0) return Math.round(n * 100) / 100; }
+  if (solto) {
+    const semData = t.replace(/\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, " ").replace(/\b(20\d{2})\b/g, " ").replace(/\b\d{1,3}\s*(dias?|semanas?|mes|meses|anos?|%|por cento)\b/g, " ").replace(/\bdia \d{1,2}\b/g, " ");
+    if ((m = semData.match(/\b(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d{3,9}(?:,\d{1,2})?)\b/))) { const n = num(m[1]); if (n >= 100) return n; }
+  }
+  return null;
+}
+export function achaChance(texto: string): "alta" | "media" | "baixa" | null {
+  const t = norm(texto);
+  if (/\b(dificil|baixa|pouca chance|improvavel|pequena|fraca|duvido|20\s*%|20 por cento)\b/.test(t)) return "baixa";
+  if (/\b(meio a meio|meio|media|50\s*%|50 por cento|talvez|pode ser que|metade|mais ou menos|provavel)\b/.test(t) && !/\bmuito provavel\b/.test(t)) return "media";
+  if (/\b(quase certo|quase certa|certo|certa|certeza|garantid[oa]|alta|muito provavel|80\s*%|90\s*%|100\s*%|vai fechar|fechadissim[oa])\b/.test(t)) return "alta";
+  return null;
+}
+export function dinheiro(n: number | null | undefined): string {
+  const v = +(n || 0);
+  return "R$ " + (v >= 1000 || Number.isInteger(v) ? Math.round(v).toLocaleString("pt-BR") : v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+}
+/** Chance usada quando o vendedor não disse: pela etapa. */
+export function chanceDe(o: { prop_chance?: string | null; st?: string | null }): "alta" | "media" | "baixa" {
+  if (o.prop_chance && CHANCE[o.prop_chance]) return o.prop_chance as "alta" | "media" | "baixa";
+  return o.st === "Em negociação" ? "media" : "baixa";
+}
+export type Prop = { id: string; emp: string; st?: string | null; prop_valor?: number | null; prop_fecha?: string | null; prop_chance?: string | null; prox?: string | null };
+export type Venda = { valor: number; data: string };
+/** Números da previsão para um intervalo de datas (inclusive): fechado, previsto (valor x chance), em aberto e os três cenários. */
+export function previsao(props: Prop[], vendas: Venda[], de: string, ate: string, hoje: string) {
+  let fechado = 0, aberto = 0, previsto = 0, pessimista = 0, n = 0, vencidas = 0;
+  for (const v of vendas) if (v.data >= de && v.data <= ate) fechado += +v.valor || 0;
+  for (const o of props) {
+    const val = +(o.prop_valor || 0); if (!val) continue;
+    const quando = o.prop_fecha || o.prox || hoje, efetiva = quando < hoje ? hoje : quando; // vencida conta como "pode fechar a qualquer momento"
+    if (quando < hoje) vencidas++;
+    if (efetiva < de || efetiva > ate) continue;
+    const ch = chanceDe(o); n++; aberto += val; previsto += val * CHANCE[ch]; if (ch === "alta") pessimista += val;
+  }
+  return { fechado, aberto, previsto: Math.round(previsto), pessimista, otimista: aberto, n, vencidas };
+}

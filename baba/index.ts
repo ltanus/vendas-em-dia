@@ -89,7 +89,7 @@ async function enviaModelo(tel: string, nome: string, params: string[], resumo: 
 // ---------- banco
 type Perfil = { id: string; nome: string; telefone: string; hora_manha: string; conversa: Record<string, any>; ultima_msg_em: string | null; dias?: number[] | null; meta_dia?: number | null; vende?: string | null; regiao?: string | null; partida?: any; chegada?: any; meses_compra?: number | null; insistencia?: string | null; cobrar?: any[] | null; combinados?: L.Combinado[] | null; etapas?: string[] | null; gestor?: string | null; pedido_gestor?: string | null };
 type Midia = { caminho: string | null; tipo: string | null; evento: string; rotulo: string };
-const CAMPOS = "id,emp,cont,tel,bai,ender,mail,obs,st,ult,prox,acao,acao_nota,hist,apagada_em,fase,tentativas,motivo,triagem_em,contatos,lat,lng,entrega,unidades,potencial,adiamentos,pessoal";
+const CAMPOS = "id,emp,cont,tel,bai,ender,mail,obs,st,ult,prox,acao,acao_nota,hist,apagada_em,fase,tentativas,motivo,triagem_em,contatos,lat,lng,entrega,unidades,potencial,adiamentos,pessoal,prop_valor,prop_fecha,prop_chance,prop_em,prop_cobrada";
 const dia = (p: Perfil, iso: string) => L.ajustaDia(iso, p.dias);
 const SIM = /^(sim|s|pode|pode ser|pode sim|isso|isso mesmo|ok|okay|beleza|blz|fechado|combinado|bora|claro)$/;
 async function obra(id: string, dono: string, comApagadas = false): Promise<(L.Obra & { apagada_em?: string | null; ender?: string | null; mail?: string | null }) | null> {
@@ -557,10 +557,11 @@ async function ganhou(p: Perfil, o: L.Obra, texto: string, hoje: string) {
   const c = p.conversa, data = dia(p, L.somaDias(hoje, 7)), acao = o.tel ? "ligar" : "visita", nota = "pós-venda: confirmar se chegou tudo certo e perguntar da próxima obra";
   await registra(p.id, o.id, "vendedor", "nota", texto);
   await altera(p, o, { st: "Cliente", ult: hoje, tentativas: 0, prox: data, acao, acao_nota: nota }, "Venda fechada", hoje);
+  const valorDito = await registraVenda(p, o as ComProp, texto, hoje);
   if (c.atual === o.id) c.feitas = (c.feitas || 0) + 1;
   if (c.tri && c.tri.atual === o.id) c.tri.feitas = (c.tri.feitas || 0) + 1;
   c.ultima = o.id;
-  await envia(p.telefone, `Parabéns pela venda! *${o.emp}* agora é cliente.\n\nJá deixei marcado: ${L.dataFalada(data, hoje)}, ${acao === "ligar" ? "ligar" : "passar lá"} para confirmar se chegou tudo certo e perguntar da próxima obra. Depois eu te lembro dele de tempos em tempos.`);
+  await envia(p.telefone, `Parabéns pela venda! *${o.emp}* agora é cliente.${valorDito ? " Somei " + L.dinheiro(valorDito) + " no seu faturamento." : ""}\n\nJá deixei marcado: ${L.dataFalada(data, hoje)}, ${acao === "ligar" ? "ligar" : "passar lá"} para confirmar se chegou tudo certo e perguntar da próxima obra. Depois eu te lembro dele de tempos em tempos.`);
   return segue(p, o.id, hoje);
 }
 async function perdeu(p: Perfil, o: L.Obra, texto: string, hoje: string) {
@@ -1133,6 +1134,14 @@ async function avisaObrasPublicas(agoraForcada?: string, so?: string) {
       if (tp) { await envia(p.telefone, `${nome}, um recado importante que eu ainda não tinha te dado.\n\n${tp}`); n++; }
       continue;
     }
+    { // proposta que passou da data esperada: nova data, fechou ou perdeu?
+      const { data: ov } = await db.from("obras").select("id,emp,prop_valor,prop_fecha").eq("dono", p.id).is("apagada_em", null).in("st", ABERTAS).not("prop_valor", "is", null).lt("prop_fecha", hoje).or(`prop_cobrada.is.null,prop_cobrada.lte.${L.somaDias(hoje, -7)}`).order("prop_valor", { ascending: false }).limit(1).maybeSingle();
+      if (ov) {
+        await db.from("obras").update({ prop_cobrada: hoje }).eq("id", ov.id);
+        await db.from("perfis").update({ conversa: { ...c, aguarda: "prop_venc", obra: ov.id } }).eq("id", p.id);
+        await envia(p.telefone, `${nome}, a proposta de *${ov.emp}* (${L.dinheiro(+ov.prop_valor)}) era para fechar ${L.dataFalada(ov.prop_fecha, hoje)} e passou.\n\nMe diga a *nova data*, ou se *fechou* ou *perdeu*. Assim a sua previsão fica de pé.`); n++; continue;
+      }
+    }
     if (falas < OBRAS_APOS || p.painel_avisado >= hoje) continue; // um assunto novo por vez: obras só mais adiante, e nunca no mesmo dia do painel
     if (!p.regiao) { // ainda não disse onde atende: pergunta uma vez
       if (p.obras_perg_em) continue;
@@ -1151,6 +1160,77 @@ async function avisaObrasPublicas(agoraForcada?: string, so?: string) {
     if (await obrasOficiais({ ...p, conversa: c } as Perfil, hoje, { desde: p.obras_pub_em ? L.somaDias(p.obras_pub_em, -20) : null, pedido: false })) n++;
   }
   return n;
+}
+
+// ---------- previsão de vendas: valor, data e chance de cada proposta, e o que fechou de verdade
+const ABERTAS = ["Proposta enviada", "Em negociação"];
+type ComProp = L.Obra & { prop_valor?: number | null; prop_fecha?: string | null; prop_chance?: string | null; prop_em?: string | null; prop_cobrada?: string | null };
+const resumoProp = (o: ComProp, hoje: string) => `${L.dinheiro(o.prop_valor)}${o.prop_chance ? ", " + L.CHANCE_NOME[o.prop_chance] : ""}${o.prop_fecha ? ", para fechar " + (L.difDias(o.prop_fecha, hoje) > 45 ? "em " + L.mesAno(o.prop_fecha) : L.dataFalada(o.prop_fecha, hoje)) : ""}`;
+async function dadosPrevisao(dono: string) {
+  const [a, v] = await Promise.all([
+    db.from("obras").select("id,emp,st,prox,prop_valor,prop_fecha,prop_chance").eq("dono", dono).is("apagada_em", null).in("st", ABERTAS).not("prop_valor", "is", null).limit(1000),
+    db.from("vendas").select("valor,data").eq("dono", dono).limit(5000),
+  ]);
+  return { props: ((a.data as L.Prop[]) ?? []), vendas: ((v.data as L.Venda[]) ?? []) };
+}
+/** A previsão falada: este mês e o ano. */
+async function previsaoFalada(p: Perfil, hoje: string) {
+  const { props, vendas } = await dadosPrevisao(p.id);
+  if (!props.length && !vendas.length) return envia(p.telefone, "Ainda não tenho valor de nenhuma proposta sua. Quando mandar uma, me diga o valor e quando acha que fecha, por exemplo: _a proposta da Horizonte é de 80 mil, fecha em fevereiro_. Aí eu monto a sua previsão.");
+  const ini = hoje.slice(0, 8) + "01", fim = L.somaDias(L.somaMeses(ini, 1), -1), ano = hoje.slice(0, 4);
+  const m = L.previsao(props, vendas, ini, fim, hoje), a = L.previsao(props, vendas, ano + "-01-01", ano + "-12-31", hoje), tudo = L.previsao(props, vendas, "2000-01-01", "2999-12-31", hoje);
+  const maiores = [...props].sort((x, y) => +(y.prop_valor || 0) - +(x.prop_valor || 0)).slice(0, 4);
+  return envia(p.telefone, `*Sua previsão de vendas*\n\n*${L.mesAno(hoje)}*\nFechado: ${L.dinheiro(m.fechado)}\nPrevisto para fechar ainda: ${L.dinheiro(m.previsto)} (de ${L.dinheiro(m.aberto)} em ${m.n} ${m.n === 1 ? "proposta" : "propostas"})\nSe só as quase certas fecharem: ${L.dinheiro(m.fechado + m.pessimista)}. Se todas fecharem: ${L.dinheiro(m.fechado + m.otimista)}.\n\n*Ano de ${ano}*\nFechado: ${L.dinheiro(a.fechado)}. Previsto até dezembro: ${L.dinheiro(a.previsto)}.\n\n*Em aberto, no total:* ${L.dinheiro(tudo.aberto)} em ${tudo.n} ${tudo.n === 1 ? "proposta" : "propostas"}${tudo.vencidas ? `, ${tudo.vencidas} já ${tudo.vencidas === 1 ? "passou" : "passaram"} da data` : ""}.${maiores.length ? "\n" + maiores.map((o) => `• ${o.emp}: ${resumoProp(o as ComProp, hoje)}`).join("\n") : ""}\n\nNo painel, a aba *Previsão* mostra mês a mês.`);
+}
+/** Guarda valor, data e chance de uma proposta e responde o resumo. Se faltar a chance, pergunta. */
+async function guardaProposta(p: Perfil, o: ComProp, texto: string, hoje: string, soltos = true) {
+  const valor = L.achaValor(texto, soltos), data = L.achaData(texto, hoje), chance = L.achaChance(texto), c = p.conversa;
+  const campos: Record<string, unknown> = {};
+  if (valor) campos.prop_valor = valor;
+  if (data && data > hoje) campos.prop_fecha = data;
+  if (chance) campos.prop_chance = chance;
+  if (!Object.keys(campos).length) return false;
+  if (!o.prop_em) campos.prop_em = hoje;
+  if (!o.prop_fecha && !campos.prop_fecha && (valor || o.prop_valor)) campos.prop_fecha = dia(p, L.somaDias(hoje, 30));
+  if (!ABERTAS.includes(o.st || "") && o.st !== "Cliente") campos.st = "Proposta enviada";
+  campos.prop_cobrada = hoje;
+  const novo = { ...o, ...campos } as ComProp;
+  await altera(p, o, campos, "Proposta: " + resumoProp(novo, hoje), hoje);
+  if (!novo.prop_valor) { c.aguarda = "prop"; c.obra = o.id; await salvaConversa(p); await envia(p.telefone, `Anotei em *${o.emp}*. E qual é o valor da proposta?`); return true; }
+  if (!novo.prop_chance) {
+    c.aguarda = "prop_chance"; c.obra = o.id; await salvaConversa(p);
+    await envia(p.telefone, `Anotei a proposta de *${o.emp}*: ${resumoProp(novo, hoje)}${data && data > hoje ? "" : " (coloquei 30 dias; se for outra data, me diga)"}.\n\nE a chance de fechar? *quase certo*, *meio a meio* ou *difícil*.`);
+    return true;
+  }
+  delete c.aguarda; delete c.obra; await salvaConversa(p);
+  const ini = String(novo.prop_fecha).slice(0, 8) + "01", { props, vendas } = await dadosPrevisao(p.id), m = L.previsao(props, vendas, ini, L.somaDias(L.somaMeses(ini, 1), -1), hoje);
+  await envia(p.telefone, `Fechado. Proposta de *${o.emp}*: ${resumoProp(novo, hoje)}.\n\nCom ela, a sua previsão para ${L.mesAno(String(novo.prop_fecha))} é de ${L.dinheiro(m.fechado + m.previsto)}${m.fechado ? ` (${L.dinheiro(m.fechado)} já fechados)` : ""}.`);
+  return true;
+}
+/** Registra a venda fechada. Sem valor dito, usa o da proposta e marca para confirmar depois. */
+async function registraVenda(p: Perfil, o: ComProp, texto: string, hoje: string) {
+  const dito = L.achaValor(texto), valor = dito ?? (o.prop_valor ? +o.prop_valor : 0);
+  await db.from("vendas").insert({ dono: p.id, obra: o.id, cliente: o.emp, valor, data: hoje, chance: o.prop_chance || null, previsto: o.prop_valor ?? null, origem: dito ? "whatsapp" : "a confirmar" });
+  await db.from("obras").update({ prop_valor: null, prop_fecha: null, prop_chance: null, prop_em: null, prop_cobrada: null }).eq("id", o.id).eq("dono", p.id);
+  if (dito) await registra(p.id, o.id, "baba", "acao", "Venda registrada: " + L.dinheiro(dito));
+  return dito;
+}
+/** Depois de responder, quando a conversa está livre: pergunta o valor de uma venda sem valor, ou os dados de uma proposta recém-enviada. Uma coisa por vez. */
+async function perguntaPrevisao(id: string, tel: string) {
+  const { data: pf } = await db.from("perfis").select("conversa,dias_trabalho").eq("id", id).maybeSingle();
+  const c = (pf?.conversa as Record<string, any>) || {};
+  if (!pf || c.aguarda || (c.atual && !c.pausada) || c.tri) return;
+  const hoje = L.hojeSP();
+  const { data: v } = await db.from("vendas").select("id,cliente,valor").eq("dono", id).eq("origem", "a confirmar").gte("data", L.somaDias(hoje, -3)).order("criado_em", { ascending: false }).limit(1).maybeSingle();
+  if (v) {
+    await db.from("perfis").update({ conversa: { ...c, aguarda: "venda_valor", venda: v.id } }).eq("id", id);
+    return envia(tel, +v.valor > 0 ? `Sobre a venda para *${v.cliente}*: fechou pelos ${L.dinheiro(+v.valor)} da proposta? Responda *sim* ou me diga o valor.` : `Sobre a venda para *${v.cliente}*: fechou por quanto? Assim eu somo no seu faturamento. Se não quiser dizer, responda *pular*.`);
+  }
+  const { data: o } = await db.from("obras").select("id,emp").eq("dono", id).is("apagada_em", null).eq("st", "Proposta enviada").is("prop_valor", null).is("prop_cobrada", null).gte("ult", L.somaDias(hoje, -2)).order("ult", { ascending: false }).limit(1).maybeSingle();
+  if (!o) return;
+  await db.from("obras").update({ prop_cobrada: hoje, prop_em: hoje }).eq("id", o.id);
+  await db.from("perfis").update({ conversa: { ...c, aguarda: "prop", obra: o.id } }).eq("id", id);
+  return envia(tel, `Sobre a proposta de *${o.emp}*: qual é o valor, e quando você acha que fecha? Por exemplo: _80 mil, em fevereiro_.\n\nCom isso eu monto a sua previsão de vendas. Se não quiser dizer, responda *pular*.`);
 }
 
 /** Os clientes mais quentes agora, com o motivo. */
@@ -1199,6 +1279,8 @@ tipo:
 - "objecao": contou uma objeção e quer saber o que responder ("ele disse que tá caro, o que eu falo?").
 - "resumir": colou ou encaminhou uma conversa longa dele com um cliente (várias falas, horários, nomes).
 - "rota": quer a rota ou a ordem das visitas de hoje.
+- "proposta": informou o VALOR em dinheiro de uma proposta ou orçamento de um cliente, com ou sem a data em que espera fechar e a chance ("a proposta da Horizonte é de 80 mil, fecha em fevereiro, quase certo", "orçamento da Alfa ficou em 35 mil"). Ponha o cliente em "cliente". Só use quando houver um valor em dinheiro; "mandei a proposta" sem valor continua sendo "anotacao".
+- "previsao": quer saber quanto tem para fechar, a previsão de vendas ou de faturamento, quanto vendeu no mês ou no ano ("quanto eu tenho pra fechar esse mês?", "como está meu faturamento?", "qual a minha previsão?").
 - "quentes": quer saber quais clientes estão mais quentes, onde focar, quem tem mais chance de comprar.
 - "leitura": quer uma análise da carteira inteira ("o que você vê na minha carteira?", "onde estou errando?").
 - "combinado": criou uma regra para você seguir sempre ("sempre que eu mandar proposta, me cobra em 2 dias", "cliente que comprou, me lembra a cada 45 dias", "se não responder, tenta de novo em 5 dias"). Ponha em "gatilho" um de: proposta, amostra, visita, ligar, mensagem, cliente, sem_resposta. Em "dias" o número de dias, em "acao" o que fazer (mensagem, ligar, proposta, amostra, visita) se ele disse, e em "lembrar" uma nota curta.
@@ -1415,7 +1497,7 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
       } else if (r.tipo === "decisores" && (idCli || r.busca || r.cliente)) {
         const o = idCli ? await obra(idCli, p.id) : null;
         return procuraPessoas(p, o, o ? o.emp : String(r.busca || r.cliente).slice(0, 120), hoje);
-      } else if (["preparar", "mensagem", "objecao", "resumir", "rota", "semana", "perdas", "radar", "preco", "obras_novas", "dados_obra", "partida", "config_meses", "agora", "minimo", "insistencia", "tarefa_pessoal", "quentes", "leitura", "combinado", "combinados", "combinado_tirar", "etapas", "gestor_pedir", "gestor_sair", "marca"].includes(r.tipo)) {
+      } else if (["preparar", "mensagem", "objecao", "resumir", "rota", "semana", "perdas", "radar", "preco", "obras_novas", "dados_obra", "partida", "config_meses", "agora", "minimo", "insistencia", "tarefa_pessoal", "quentes", "leitura", "combinado", "combinados", "combinado_tirar", "etapas", "gestor_pedir", "gestor_sair", "marca", "previsao", "proposta"].includes(r.tipo)) {
         const alvoId = idCli || (c.atual && !c.pausada ? c.atual : null) || (r.tipo === "mensagem" || r.tipo === "resumir" ? c.ultima : null);
         const o = alvoId ? await obra(alvoId, p.id) : null;
         if (r.tipo === "preparar" && (o || r.busca || r.cliente)) return prepara(p, idCli ? o : null, idCli && o ? o.emp : String(r.busca || r.cliente || o?.emp).slice(0, 120), hoje);
@@ -1424,6 +1506,14 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
         if (r.tipo === "resumir") { if (o) return resumeConversa(p, o, texto, hoje); return envia(p.telefone, "De qual cliente é essa conversa? Me diga o nome e mande de novo, que eu resumo e guardo."); }
         if (r.tipo === "rota") return rota(p, hoje);
         if (r.tipo === "quentes") return quentes(p, hoje);
+        if (r.tipo === "previsao") return previsaoFalada(p, hoje);
+        if (r.tipo === "proposta") {
+          const op = idCli ? ((await obra(idCli, p.id)) as ComProp | null) : (o as ComProp | null);
+          if (!op) return envia(p.telefone, "De qual cliente é essa proposta? Me diga o nome dele junto com o valor.");
+          await registra(p.id, op.id, "vendedor", "nota", texto);
+          if (await guardaProposta(p, op, texto, hoje)) return;
+          return envia(p.telefone, `Não entendi o valor da proposta de *${op.emp}*. Me diga assim: _80 mil, em fevereiro_.`);
+        }
         if (r.tipo === "leitura") { await envia(p.telefone, "Vou olhar a sua carteira inteira. Um instante."); return envia(p.telefone, (await leitura(p, hoje)) || "Ainda tem pouco cliente na lista para eu tirar uma leitura. Me conta de mais alguns."); }
         if (r.tipo === "combinado" && L.GATILHOS[r.gatilho] && +r.dias > 0) {
           const novo: L.Combinado = { gatilho: r.gatilho, acao: L.ACOES[r.acao] ? r.acao : null, dias: Math.min(365, Math.round(+r.dias)), nota: r.lembrar ? String(r.lembrar).slice(0, 80) : null, texto: texto.slice(0, 200) };
@@ -1578,6 +1668,43 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
     }
     await salvaConversa(p);
     if (it === "nada" || /^(nenhuma|nao fiz|nao|nada)$/.test(n0)) return envia(p.telefone, "Sem problema. Amanhã a gente começa por elas. Descansa!");
+  }
+  // valor, data e chance de uma proposta
+  if ((c.aguarda === "prop" || c.aguarda === "prop_chance") && c.obra) {
+    const etapa = c.aguarda, o = (await obra(c.obra, p.id)) as ComProp | null;
+    delete c.aguarda; delete c.obra;
+    if (o && (it === "nada" || /^(pular|pula|nao sei|sem valor|prefiro nao dizer|depois)$/.test(n0))) {
+      await salvaConversa(p);
+      return envia(p.telefone, etapa === "prop" ? "Tudo bem, fica sem valor. Se quiser dizer depois: _a proposta da " + o.emp + " é de 80 mil_." : `Tudo bem. Considerei *${L.CHANCE_NOME[L.chanceDe(o)]}*, pela etapa em que ele está.`);
+    }
+    if (o && !it && (await guardaProposta(p, o, texto, hoje))) return;
+    await salvaConversa(p);
+  }
+  // valor de uma venda fechada
+  if (c.aguarda === "venda_valor" && c.venda) {
+    const idv = c.venda; delete c.aguarda; delete c.venda; await salvaConversa(p);
+    const { data: v } = await db.from("vendas").select("id,cliente,valor,obra").eq("id", idv).eq("dono", p.id).maybeSingle();
+    const valor = L.achaValor(texto, true), ok = it === "comecar" || SIM.test(n0);
+    if (v && (valor || (ok && +v.valor > 0))) {
+      await db.from("vendas").update({ valor: valor || +v.valor, origem: "whatsapp" }).eq("id", v.id);
+      if (v.obra) await registra(p.id, v.obra, "baba", "acao", "Venda registrada: " + L.dinheiro(valor || +v.valor));
+      const ini = hoje.slice(0, 8) + "01", { props, vendas } = await dadosPrevisao(p.id), m = L.previsao(props, vendas, ini, L.somaDias(L.somaMeses(ini, 1), -1), hoje);
+      return envia(p.telefone, `Somado: ${L.dinheiro(valor || +v.valor)} da venda para *${v.cliente}*. Você fechou ${L.dinheiro(m.fechado)} em ${L.mesAno(hoje)}.`);
+    }
+    if (v && (it === "nada" || /^(pular|pula|nao sei|prefiro nao dizer)$/.test(n0))) { await db.from("vendas").update({ origem: "sem valor" }).eq("id", v.id); return envia(p.telefone, "Tudo bem, a venda fica registrada sem valor."); }
+    if (v) await db.from("vendas").update({ origem: "sem valor" }).eq("id", v.id);
+  }
+  // proposta que passou da data esperada
+  if (c.aguarda === "prop_venc" && c.obra) {
+    const o = (await obra(c.obra, p.id)) as ComProp | null; delete c.aguarda; c.ultima = c.obra; delete c.obra; await salvaConversa(p);
+    const data = L.achaData(texto, hoje);
+    if (o && data && data > hoje && !L.resultado(texto)) {
+      const ch = L.achaChance(texto);
+      await altera(p, o, { prop_fecha: data, ...(ch ? { prop_chance: ch } : {}) }, "Proposta: nova data esperada, " + L.br(data), hoje);
+      return envia(p.telefone, `Combinado. A proposta de *${o.emp}* agora está para ${L.dataFalada(data, hoje)}.`);
+    }
+    if (o && L.resultado(texto) === "ganho") return ganhou(p, o, texto, hoje);
+    if (o && L.resultado(texto) === "perdido") return perdeu(p, o, texto, hoje);
   }
   // respondeu quais cidades atende
   if (c.aguarda === "cidades") {
@@ -1821,6 +1948,7 @@ async function recebe(msg: any) {
   quemIA = { tel, dono: p.id };
   await conversa({ ...(p as any), telefone: tel, dias: (p as any).dias_trabalho } as Perfil, msg, texto, botao);
   await apresentaPainel(p.id, tel).catch((e) => console.error("erro ao apresentar o painel", e));
+  await perguntaPrevisao(p.id, tel).catch((e) => console.error("erro ao perguntar a previsão", e));
 }
 
 // ---------- resumo da manhã (chamado pelo agendador a cada 15 minutos)
