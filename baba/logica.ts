@@ -756,15 +756,18 @@ export function somaGastos(gastos: Gasto[], fixos: Fixo[], de: string, ate: stri
 // ---------- proposta comercial em PDF
 export type ItemProp = { desc: string; qtd: number; un: string; preco: number | null; foto?: string | null };
 export type ImgPdf = { bytes: Uint8Array; tipo: string };
-export type DadosProp = { numero: string; data: string; vendedor: { empresa: string | null; nome: string; tel: string | null }; cliente: { emp: string; cont: string | null; ender: string | null }; itens: ItemProp[]; pagamento: string | null; entrega: string | null; validade: number | null; obs: string | null; cor?: string | null; rodape?: string | null; logo?: ImgPdf | null; fotos?: (ImgPdf | null)[] };
+export type DadosProp = { numero: string; data: string; vendedor: { empresa: string | null; nome: string; tel: string | null }; cliente: { emp: string; cont: string | null; ender: string | null }; itens: ItemProp[]; pagamento: string | null; entrega: string | null; validade: number | null; obs: string | null; cor?: string | null; rodape?: string | null; logo?: ImgPdf | null; fotos?: (ImgPdf | null)[]; desconto?: Desc | null; frete?: number | null; estilo?: string | null; titulo?: string | null; abertura?: string | null; sobre?: string | null; termos?: string[] | null; aceite?: boolean; rev?: number | null };
+export type Desc = { tipo: "pct" | "valor"; v: number };
+export const valorDesc = (itens: ItemProp[], d?: Desc | null) => (!d || !(d.v > 0) ? 0 : Math.round(Math.min(totalProp(itens), d.tipo === "pct" ? totalProp(itens) * Math.min(d.v, 100) / 100 : d.v) * 100) / 100);
+export const totalGeral = (r: { itens: ItemProp[]; desconto?: Desc | null; frete?: number | null }) => Math.round((totalProp(r.itens) - valorDesc(r.itens, r.desconto) + (r.frete && r.frete > 0 ? r.frete : 0)) * 100) / 100;
 export const totalProp = (itens: ItemProp[]) => Math.round(itens.reduce((t, i) => t + (i.preco || 0) * i.qtd, 0) * 100) / 100;
 export const reais2 = (n: number) => "R$ " + (Math.round(n * 100) / 100).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 export const qtdBr = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0+$/, "").replace(".", ",")).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 /** Texto que a fonte padrão do PDF consegue escrever (Latin-1): troca aspas e traços tipográficos e tira o resto. */
 export const paraPdf = (t: unknown) => String(t ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/•/g, "-").replace(/…/g, "...").replace(/\s+/g, " ").replace(/[^\x20-\x7E\xA0-\xFF]/g, "").trim();
-export function resumoProp(emp: string, d: { itens: ItemProp[]; pagamento?: string | null; entrega?: string | null; validade?: number | null; obs?: string | null }): string {
+export function resumoProp(emp: string, d: { itens: ItemProp[]; pagamento?: string | null; entrega?: string | null; validade?: number | null; obs?: string | null; desconto?: Desc | null; frete?: number | null }): string {
   const linhas = d.itens.map((i) => `• ${i.desc}: ${qtdBr(i.qtd)} ${i.un} × ` + (i.preco != null ? `${reais2(i.preco)} = ${reais2(i.preco * i.qtd)}` : "*falta o preço*") + (i.foto ? " (com foto)" : ""));
-  return `*Proposta para ${emp}* (rascunho)\n${linhas.join("\n")}\n*Total: ${reais2(totalProp(d.itens))}*` + (d.pagamento ? `\nPagamento: ${d.pagamento}` : "") + (d.entrega ? `\nEntrega: ${d.entrega}` : "") + `\nValidade: ${d.validade || 10} dias` + (d.obs ? `\nObservação: ${d.obs}` : "");
+  return `*Proposta para ${emp}* (rascunho)\n${linhas.join("\n")}` + (valorDesc(d.itens, d.desconto) ? `\nDesconto${d.desconto!.tipo === "pct" ? " de " + qtdBr(d.desconto!.v) + "%" : ""}: - ${reais2(valorDesc(d.itens, d.desconto))}` : "") + (d.frete && d.frete > 0 ? `\nFrete: ${reais2(d.frete)}` : "") + `\n*Total: ${reais2(totalGeral(d))}*` + (d.pagamento ? `\nPagamento: ${d.pagamento}` : "") + (d.entrega ? `\nEntrega: ${d.entrega}` : "") + `\nValidade: ${d.validade || 10} dias` + (d.obs ? `\nObservação: ${d.obs}` : "");
 }
 const CORES: Record<string, string> = { azul: "#1F5FA8", "azul escuro": "#1B3A6B", "azul marinho": "#1B3A6B", marinho: "#1B3A6B", "azul claro": "#2E86C1", verde: "#2F7D55", "verde escuro": "#1E5B3C", "verde claro": "#4C9A6A", vermelho: "#B83A3A", vinho: "#7A2331", bordo: "#7A2331", laranja: "#D2691E", amarelo: "#B8860B", dourado: "#A47C1B", ouro: "#A47C1B", roxo: "#6F5A9C", lilas: "#6F5A9C", rosa: "#C2507A", pink: "#C2507A", marrom: "#6B4A32", preto: "#222222", cinza: "#55595E", grafite: "#3A3D42", chumbo: "#3A3D42", turquesa: "#1F8A8A", "verde agua": "#1F8A8A", terracota: "#C8542E" };
 /** Cor da marca dita pelo vendedor ("azul escuro", "#1b3a6b"). Devolve um tom que dá leitura no papel branco, ou null. */
@@ -774,81 +777,133 @@ export function corDaMarca(texto: string): string | null {
   for (const k of Object.keys(CORES)) if (new RegExp("\\b" + k + "\\b").test(n) && (!melhor || k.length > melhor.length)) melhor = k;
   return melhor ? CORES[melhor] : null;
 }
-/** Monta o PDF (A4). Recebe a biblioteca pdf-lib de fora, para rodar igual no servidor e nos testes. */
+/** Monta o PDF (A4) em blocos: cada bloco só aparece se tiver conteúdo. Três estilos: limpo, classico e marcante.
+ *  Recebe a biblioteca pdf-lib de fora, para rodar igual no servidor e nos testes. */
 export async function pdfProposta(PDF: any, d: DadosProp): Promise<Uint8Array> {
-  const doc = await PDF.PDFDocument.create(), f = await doc.embedFont(PDF.StandardFonts.Helvetica), fb = await doc.embedFont(PDF.StandardFonts.HelveticaBold);
+  const est = d.estilo === "classico" || d.estilo === "marcante" ? d.estilo : "limpo";
+  const doc = await PDF.PDFDocument.create(), SF = PDF.StandardFonts;
+  const f = await doc.embedFont(est === "classico" ? SF.TimesRoman : SF.Helvetica), fb = await doc.embedFont(est === "classico" ? SF.TimesRomanBold : SF.HelveticaBold), fi = await doc.embedFont(est === "classico" ? SF.TimesRomanItalic : SF.HelveticaOblique);
   const cor = (h: string) => PDF.rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
   const hex = /^#[0-9a-f]{6}$/i.test(d.cor || "") ? d.cor! : "#2E2A26";
   const lum = (0.299 * parseInt(hex.slice(1, 3), 16) + 0.587 * parseInt(hex.slice(3, 5), 16) + 0.114 * parseInt(hex.slice(5, 7), 16)) / 255;
-  const INK = cor("#2E2A26"), MUT = cor("#6B645C"), LIN = cor("#E6E1DA"), AC = cor(hex), ACT = lum > 0.62 ? INK : AC, FUNDO = cor("#F7F5F2");
+  const INK = cor("#2E2A26"), MUT = cor("#6B645C"), LIN = cor("#E6E1DA"), AC = cor(hex), ACT = lum > 0.62 ? INK : AC, FUNDO = cor("#F7F5F2"), BR = cor("#FFFFFF"), NAFAIXA = lum > 0.62 ? INK : BR;
+  const K = est === "classico" ? 1.06 : 1; // a Times é mais estreita: sobe um pouco o corpo
   const emb = async (im?: ImgPdf | null) => { if (!im?.bytes?.length) return null; try { return /png/i.test(im.tipo) ? await doc.embedPng(im.bytes) : await doc.embedJpg(im.bytes); } catch { return null; } };
   const cabe = (im: any, lw: number, lh: number) => { const e = Math.min(lw / im.width, lh / im.height, 1.5); return { w: im.width * e, h: im.height * e }; };
   const logo = await emb(d.logo), fotos: any[] = []; for (const ft of d.fotos || []) fotos.push(await emb(ft));
-  const temFoto = fotos.some(Boolean), FT = 46;
-  const W = 595.28, H = 841.89, M = 48, DIR = W - M;
+  const W = 595.28, H = 841.89, M = 48, DIR = W - M, PE = M + 26;
   let pg = doc.addPage([W, H]), y = H - M;
-  const txt = (s: string, x: number, yy: number, tam: number, fonte = f, c = INK) => pg.drawText(paraPdf(s), { x, y: yy, size: tam, font: fonte, color: c });
-  const dir = (s: string, x: number, yy: number, tam: number, fonte = f, c = INK) => txt(s, x - fonte.widthOfTextAtSize(paraPdf(s), tam), yy, tam, fonte, c);
-  const quebra = (s: string, larg: number, tam: number, fonte = f): string[] => {
+  const txt = (s: string, x: number, yy: number, tam: number, fonte = f, c = INK) => pg.drawText(paraPdf(s), { x, y: yy, size: tam * K, font: fonte, color: c });
+  const larg = (s: string, tam: number, fonte = f) => fonte.widthOfTextAtSize(paraPdf(s), tam * K);
+  const dir = (s: string, x: number, yy: number, tam: number, fonte = f, c = INK) => txt(s, x - larg(s, tam, fonte), yy, tam, fonte, c);
+  const meio = (s: string, yy: number, tam: number, fonte = f, c = INK) => txt(s, (W - larg(s, tam, fonte)) / 2, yy, tam, fonte, c);
+  const quebra = (s: string, lw: number, tam: number, fonte = f): string[] => {
     const out: string[] = []; let lin = "";
-    for (const w of paraPdf(s).split(" ")) { const t = lin ? lin + " " + w : w; if (fonte.widthOfTextAtSize(t, tam) > larg && lin) { out.push(lin); lin = w; } else lin = t; }
+    for (const w of paraPdf(s).split(" ")) { const t = lin ? lin + " " + w : w; if (fonte.widthOfTextAtSize(t, tam * K) > lw && lin) { out.push(lin); lin = w; } else lin = t; }
     if (lin) out.push(lin); return out.length ? out : [""];
   };
-  const regua = (yy: number, c = LIN, esp = 1) => pg.drawLine({ start: { x: M, y: yy }, end: { x: DIR, y: yy }, thickness: esp, color: c });
-  // topo: quem vende à esquerda, o que é o documento à direita
-  const topo = d.vendedor.empresa || d.vendedor.nome;
-  pg.drawRectangle({ x: 0, y: H - 7, width: W, height: 7, color: AC });
-  if (logo) {
-    const t = cabe(logo, 170, 56); pg.drawImage(logo, { x: M, y: y - t.h + 2, width: t.w, height: t.h });
-    dir("Proposta comercial", DIR, y - 16, 17, fb, ACT);
-    dir(`Nº ${d.numero}  |  ${d.data}`, DIR, y - 33, 10, f, MUT);
-    y -= Math.max(50, t.h + 8);
-    txt([d.vendedor.empresa, d.vendedor.nome, d.vendedor.tel].filter(Boolean).join("  |  "), M, y, 10, f, MUT); y -= 12;
+  const regua = (yy: number, c = LIN, esp = 1, x0 = M, x1 = DIR) => pg.drawLine({ start: { x: x0, y: yy }, end: { x: x1, y: yy }, thickness: esp, color: c });
+  const cabe1 = (alt: number) => { if (y - alt < PE) { pg = doc.addPage([W, H]); y = H - M - 6; return true; } return false; };
+  const paragrafo = (s: string, tam = 10.5, fonte = f, c = INK, x = M, lw = DIR - M) => { for (const l of quebra(s, lw, tam, fonte)) { cabe1(16); txt(l, x, y, tam, fonte, c); y -= 15; } };
+  const titulo = (s: string) => { cabe1(60); if (est === "marcante") pg.drawRectangle({ x: M, y: y - 3, width: 3, height: 13, color: AC }); txt(s, est === "marcante" ? M + 10 : M, y, 12, fb, est === "classico" ? INK : INK); y -= est === "classico" ? 8 : 20; if (est === "classico") { regua(y, LIN, 0.8); y -= 16; } };
+  const topo = d.vendedor.empresa || d.vendedor.nome, tit = d.titulo || "Proposta comercial", num = `Nº ${d.numero}${d.rev && d.rev > 1 ? " (revisão " + d.rev + ")" : ""}  |  ${d.data}`;
+  const quem = [d.vendedor.empresa && logo ? d.vendedor.empresa : null, d.vendedor.empresa || logo ? d.vendedor.nome : null, d.vendedor.tel].filter(Boolean).join("  |  ");
+
+  // ---- cabeçalho
+  if (est === "marcante") {
+    const hf = 104; pg.drawRectangle({ x: 0, y: H - hf, width: W, height: hf, color: AC });
+    if (logo) { const t = cabe(logo, 150, 50); pg.drawRectangle({ x: M - 8, y: H - hf / 2 - t.h / 2 - 8, width: t.w + 16, height: t.h + 16, color: BR }); pg.drawImage(logo, { x: M, y: H - hf / 2 - t.h / 2, width: t.w, height: t.h }); }
+    else txt(topo, M, H - hf / 2 - 7, 20, fb, NAFAIXA);
+    dir(tit, DIR, H - hf / 2 + 2, 18, fb, NAFAIXA); dir(num, DIR, H - hf / 2 - 16, 10, f, NAFAIXA);
+    y = H - hf - 20; if (quem) { txt(quem, M, y, 10, f, MUT); y -= 10; } y -= 12;
+  } else if (est === "classico") {
+    if (logo) { const t = cabe(logo, 180, 58); pg.drawImage(logo, { x: (W - t.w) / 2, y: y - t.h, width: t.w, height: t.h }); y -= t.h + 14; } else { meio(topo, y - 16, 20, fb, ACT); y -= 34; }
+    if (quem) { meio(quem, y, 10, f, MUT); y -= 14; }
+    regua(y, AC, 1.4); regua(y - 3, AC, 0.5); y -= 30;
+    meio(tit, y, 16, fb); y -= 16; meio(num, y, 10, f, MUT); y -= 28;
   } else {
-    txt(topo, M, y - 16, 17, fb, ACT);
-    txt([d.vendedor.empresa ? d.vendedor.nome : null, d.vendedor.tel].filter(Boolean).join("  |  "), M, y - 33, 10, f, MUT);
-    dir("Proposta comercial", DIR, y - 16, 17, fb);
-    dir(`Nº ${d.numero}  |  ${d.data}`, DIR, y - 33, 10, f, MUT);
-    y -= 50;
+    pg.drawRectangle({ x: 0, y: H - 7, width: W, height: 7, color: AC });
+    if (logo) { const t = cabe(logo, 170, 56); pg.drawImage(logo, { x: M, y: y - t.h + 2, width: t.w, height: t.h }); dir(tit, DIR, y - 16, 17, fb, ACT); dir(num, DIR, y - 33, 10, f, MUT); y -= Math.max(50, t.h + 8); if (quem) { txt(quem, M, y, 10, f, MUT); y -= 12; } }
+    else { txt(topo, M, y - 16, 17, fb, ACT); if (quem) txt(quem, M, y - 33, 10, f, MUT); dir(tit, DIR, y - 16, 17, fb); dir(num, DIR, y - 33, 10, f, MUT); y -= 50; }
+    regua(y, AC, 1.5); y -= 26;
   }
-  regua(y, AC, 1.5); y -= 26;
-  // para quem
+
+  // ---- cliente
   txt("Para", M, y, 9.5, f, MUT); y -= 17;
   txt(d.cliente.emp, M, y, 13.5, fb); y -= 15;
   for (const l of [d.cliente.cont ? "Aos cuidados de " + d.cliente.cont : null, d.cliente.ender].filter(Boolean) as string[]) for (const q of quebra(l, DIR - M, 10.5)) { txt(q, M, y, 10.5, f, MUT); y -= 14; }
-  y -= 14;
-  // itens
-  const cQ = 318, cP = 446, xD = M + 8 + (temFoto ? FT + 10 : 0), larg = cQ - 44 - xD;
-  const cab = () => { pg.drawRectangle({ x: M, y: y - 8, width: DIR - M, height: 24, color: FUNDO }); txt("Item", xD, y, 9.5, fb, MUT); dir("Qtd.", cQ, y, 9.5, fb, MUT); txt("Un.", cQ + 10, y, 9.5, fb, MUT); dir("Preço unit.", cP, y, 9.5, fb, MUT); dir("Total", DIR - 8, y, 9.5, fb, MUT); y -= 26; };
-  cab();
-  for (let n = 0; n < d.itens.length; n++) {
-    const i = d.itens[n], ft = fotos[n] || null, ls = quebra(i.desc, larg, 10.5), alt = Math.max(ls.length * 14 + 10, ft ? FT + 8 : 0);
-    if (y - alt < M + 150) { pg = doc.addPage([W, H]); y = H - M - 10; cab(); }
-    if (ft) { const t = cabe(ft, FT, FT); pg.drawImage(ft, { x: M + 8 + (FT - t.w) / 2, y: y + 9 - FT + (FT - t.h) / 2, width: t.w, height: t.h }); }
-    ls.forEach((l, k) => txt(l, xD, y - k * 14, 10.5));
-    dir(qtdBr(i.qtd), cQ, y, 10.5); txt(i.un, cQ + 10, y, 10.5, f, MUT); dir(reais2(i.preco || 0), cP, y, 10.5); dir(reais2((i.preco || 0) * i.qtd), DIR - 8, y, 10.5, fb);
-    y -= alt - 4; regua(y + 6); y -= 12;
+  y -= 10;
+
+  // ---- abertura: poucas linhas escritas para este cliente
+  if (d.abertura) { paragrafo(d.abertura.slice(0, 600), 10.5, f, INK); y -= 10; }
+
+  // ---- itens: vitrine (poucos itens com foto) ou tabela
+  const comFoto = fotos.filter(Boolean).length, vitrine = comFoto > 0 && d.itens.length <= 4;
+  if (vitrine) {
+    const FT = 86;
+    for (let n = 0; n < d.itens.length; n++) {
+      const i = d.itens[n], ft = fotos[n] || null, xD = M + FT + 16, ls = quebra(i.desc, DIR - xD - 110, 12, fb), alt = Math.max(FT, ls.length * 16 + 30) + 14;
+      cabe1(alt + 10);
+      if (ft) { const t = cabe(ft, FT, FT); pg.drawImage(ft, { x: M + (FT - t.w) / 2, y: y - FT + 10 + (FT - t.h) / 2, width: t.w, height: t.h }); } else pg.drawRectangle({ x: M, y: y - FT + 10, width: FT, height: FT, color: FUNDO });
+      ls.forEach((l, k) => txt(l, xD, y - k * 16, 12, fb));
+      txt(`${qtdBr(i.qtd)} ${i.un}  x  ${reais2(i.preco || 0)}`, xD, y - ls.length * 16 - 4, 10.5, f, MUT);
+      dir(reais2((i.preco || 0) * i.qtd), DIR, y, 13, fb);
+      y -= alt; regua(y + 12); 
+    }
+    y -= 4;
+  } else {
+    const FT = 46, cQ = 318, cP = 446, xD = M + 8 + (comFoto ? FT + 10 : 0), lw = cQ - 44 - xD;
+    const cab = () => {
+      if (est === "marcante") pg.drawRectangle({ x: M, y: y - 8, width: DIR - M, height: 24, color: AC });
+      else if (est === "classico") { regua(y + 15, INK, 0.8); regua(y - 8, INK, 0.8); }
+      else pg.drawRectangle({ x: M, y: y - 8, width: DIR - M, height: 24, color: FUNDO });
+      const c = est === "marcante" ? NAFAIXA : MUT;
+      txt("Item", xD, y, 9.5, fb, c); dir("Qtd.", cQ, y, 9.5, fb, c); txt("Un.", cQ + 10, y, 9.5, fb, c); dir("Preço unit.", cP, y, 9.5, fb, c); dir("Total", DIR - 8, y, 9.5, fb, c); y -= 26;
+    };
+    cabe1(80); cab();
+    for (let n = 0; n < d.itens.length; n++) {
+      const i = d.itens[n], ft = fotos[n] || null, ls = quebra(i.desc, lw, 10.5), alt = Math.max(ls.length * 14 + 10, ft ? FT + 8 : 0);
+      if (cabe1(alt + 6)) cab();
+      if (ft) { const t = cabe(ft, FT, FT); pg.drawImage(ft, { x: M + 8 + (FT - t.w) / 2, y: y + 9 - FT + (FT - t.h) / 2, width: t.w, height: t.h }); }
+      ls.forEach((l, k) => txt(l, xD, y - k * 14, 10.5));
+      dir(qtdBr(i.qtd), cQ, y, 10.5); txt(i.un, cQ + 10, y, 10.5, f, MUT); dir(reais2(i.preco || 0), cP, y, 10.5); dir(reais2((i.preco || 0) * i.qtd), DIR - 8, y, 10.5, fb);
+      y -= alt - 4; regua(y + 6); y -= 12;
+    }
   }
-  // total
-  y -= 6; const tot = reais2(totalProp(d.itens)), lt = Math.max(190, fb.widthOfTextAtSize(tot, 15) + 90);
-  pg.drawRectangle({ x: DIR - lt, y: y - 14, width: lt, height: 36, color: FUNDO });
-  pg.drawRectangle({ x: DIR - lt, y: y - 14, width: 3, height: 36, color: AC });
-  txt("Total", DIR - lt + 14, y, 11, f, MUT); dir(tot, DIR - 12, y - 2, 15, fb); y -= 46;
-  // condições
+
+  // ---- subtotal, desconto, frete e total
+  const sub = totalProp(d.itens), vd = valorDesc(d.itens, d.desconto), fr = d.frete && d.frete > 0 ? d.frete : 0, tot = reais2(totalGeral(d)), lt = Math.max(210, larg(tot, 15, fb) + 100);
+  cabe1(110); y -= 4;
+  if (vd || fr) {
+    const linha = (r: string, v: string) => { txt(r, DIR - lt + 14, y, 10.5, f, MUT); dir(v, DIR - 12, y, 10.5); y -= 16; };
+    linha("Subtotal", reais2(sub)); if (vd) linha(`Desconto${d.desconto!.tipo === "pct" ? " (" + qtdBr(d.desconto!.v) + "%)" : ""}`, "- " + reais2(vd)); if (fr) linha("Frete", reais2(fr)); y -= 16;
+  }
+  pg.drawRectangle({ x: DIR - lt, y: y - 14, width: lt, height: 36, color: est === "marcante" ? AC : FUNDO });
+  if (est === "limpo") pg.drawRectangle({ x: DIR - lt, y: y - 14, width: 3, height: 36, color: AC });
+  txt("Total", DIR - lt + 14, y, 11, f, est === "marcante" ? NAFAIXA : MUT); dir(tot, DIR - 12, y - 2, 15, fb, est === "marcante" ? NAFAIXA : INK); y -= 50;
+
+  // ---- condições e termos
   const conds: [string, string][] = [];
   if (d.pagamento) conds.push(["Pagamento", d.pagamento]);
   if (d.entrega) conds.push(["Entrega", d.entrega]);
   conds.push(["Validade", `Esta proposta vale por ${d.validade || 10} dias a partir de ${d.data}.`]);
   if (d.obs) conds.push(["Observações", d.obs]);
-  txt("Condições", M, y, 12, fb); y -= 20;
-  for (const [r, v] of conds) {
-    const ls = quebra(v, DIR - M - 96, 10.5);
-    if (y - ls.length * 14 < M + 40) { pg = doc.addPage([W, H]); y = H - M - 10; }
-    txt(r, M, y, 10.5, f, MUT); ls.forEach((l, k) => txt(l, M + 96, y - k * 14, 10.5)); y -= ls.length * 14 + 6;
+  titulo("Condições");
+  for (const [r, v] of conds) { const ls = quebra(v, DIR - M - 96, 10.5); cabe1(ls.length * 14 + 8); txt(r, M, y, 10.5, f, MUT); ls.forEach((l, k) => txt(l, M + 96, y - k * 14, 10.5)); y -= ls.length * 14 + 6; }
+  for (const t of (d.termos || []).slice(0, 8)) { const ls = quebra(t, DIR - M - 14, 10); cabe1(ls.length * 13 + 6); txt("-", M, y, 10, f, MUT); ls.forEach((l, k) => txt(l, M + 12, y - k * 13, 10, f, MUT)); y -= ls.length * 13 + 4; }
+
+  // ---- sobre a empresa
+  if (d.sobre) { y -= 14; titulo("Sobre " + (d.vendedor.empresa ? "a " + d.vendedor.empresa : "nós")); paragrafo(d.sobre.slice(0, 700), 10.5, f, INK); }
+
+  // ---- aceite
+  if (d.aceite) {
+    y -= 22; cabe1(96); titulo("Aceite"); txt("De acordo com as condições desta proposta.", M, y, 10.5, fi, MUT); y -= 46;
+    regua(y, INK, 0.8, M, M + 250); regua(y, INK, 0.8, DIR - 150, DIR);
+    txt(d.cliente.cont ? `${d.cliente.cont}, ${d.cliente.emp}` : d.cliente.emp, M, y - 13, 9.5, f, MUT); txt("Data", DIR - 150, y - 13, 9.5, f, MUT); y -= 30;
   }
-  // rodapé em todas as páginas
-  const pgs = doc.getPages();
-  const rod = quebra(d.rodape ? `${topo}  |  ${d.rodape}` : `${topo}${d.vendedor.tel ? "  |  " + d.vendedor.tel : ""}`, DIR - M - 150, 9)[0];
+
+  // ---- rodapé em todas as páginas
+  const pgs = doc.getPages(), rod = quebra(d.rodape ? `${topo}  |  ${d.rodape}` : `${topo}${d.vendedor.tel ? "  |  " + d.vendedor.tel : ""}`, DIR - M - 150, 9)[0];
   pgs.forEach((q: any, k: number) => { pg = q; regua(M - 6); txt(rod, M, M - 22, 9, f, MUT); dir(`Proposta nº ${d.numero}${pgs.length > 1 ? `  |  página ${k + 1} de ${pgs.length}` : ""}`, DIR, M - 22, 9, f, MUT); });
   doc.setTitle(paraPdf(`Proposta ${d.numero} - ${d.cliente.emp}`)); doc.setAuthor(paraPdf(topo));
   return await doc.save();
