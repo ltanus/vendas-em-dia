@@ -762,7 +762,7 @@ export const qtdBr = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed
 /** Texto que a fonte padrão do PDF consegue escrever (Latin-1): troca aspas e traços tipográficos e tira o resto. */
 export const paraPdf = (t: unknown) => String(t ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/•/g, "-").replace(/…/g, "...").replace(/\s+/g, " ").replace(/[^\x20-\x7E\xA0-\xFF]/g, "").trim();
 export function resumoProp(emp: string, d: { itens: ItemProp[]; pagamento?: string | null; entrega?: string | null; validade?: number | null; obs?: string | null }): string {
-  const linhas = d.itens.map((i) => `• ${qtdBr(i.qtd)} ${i.un} de ${i.desc}: ` + (i.preco != null ? `${reais2(i.preco)} cada = ${reais2(i.preco * i.qtd)}` : "*falta o preço*"));
+  const linhas = d.itens.map((i) => `• ${i.desc}: ${qtdBr(i.qtd)} ${i.un} × ` + (i.preco != null ? `${reais2(i.preco)} = ${reais2(i.preco * i.qtd)}` : "*falta o preço*"));
   return `*Proposta para ${emp}* (rascunho)\n${linhas.join("\n")}\n*Total: ${reais2(totalProp(d.itens))}*` + (d.pagamento ? `\nPagamento: ${d.pagamento}` : "") + (d.entrega ? `\nEntrega: ${d.entrega}` : "") + `\nValidade: ${d.validade || 10} dias` + (d.obs ? `\nObservação: ${d.obs}` : "");
 }
 /** Monta o PDF (A4). Recebe a biblioteca pdf-lib de fora, para rodar igual no servidor e nos testes. */
