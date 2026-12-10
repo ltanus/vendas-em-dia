@@ -1181,12 +1181,16 @@ async function dadosGastos(dono: string, de: string) {
   ]);
   return { gastos: ((g.data as L.Gasto[]) ?? []), fixos: ((f.data as L.Fixo[]) ?? []) };
 }
+const SOLTAS = new Set("meu minha meus minhas do da de dos das o a e é trabalho custa custam por ao todo mes mês mensal mensalidade reais r$ pago pagar tenho que fica sai fixo fixa custo gasto com no na".split(" "));
+const nomeFixo = (t: string, cat: string) => (t.replace(/[\d.,$]+/g, " ").split(/\s+/).filter((w) => w && !SOLTAS.has(w.toLowerCase())).join(" ") || L.CATS[cat]).slice(0, 40).replace(/^./, (x) => x.toUpperCase());
+const MES_NOME = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const mesNome = (d: string) => MES_NOME[+d.slice(5, 7) - 1];
 const mesDe = (hoje: string) => [hoje.slice(0, 8) + "01", L.somaDias(L.somaMeses(hoje.slice(0, 8) + "01", 1), -1)];
 async function lancaGasto(p: Perfil, g: { valor: number; categoria: string; descricao: string; fixo: boolean }, hoje: string, midia?: Midia | null) {
   const c = p.conversa, cat = L.CATS[g.categoria] ? g.categoria : "outros";
   if ((p as any).quer_gastos == null) await db.from("perfis").update({ quer_gastos: true, gastos_perg_em: hoje }).eq("id", p.id);
   if (g.fixo) {
-    const nome = (g.descricao.replace(/\b(meu|minha|do trabalho|de trabalho|é|e|custa|por m[eê]s|ao m[eê]s|todo m[eê]s|mensal|mensalidade|reais|r\$)\b/gi, " ").replace(/[\d.,]+/g, " ").replace(/\s+/g, " ").trim() || L.CATS[cat]).slice(0, 40);
+    const nome = nomeFixo(g.descricao, cat);
     const { data: f } = await db.from("custos_fixos").insert({ dono: p.id, nome, categoria: cat, valor: g.valor, desde: hoje }).select("id").single();
     c.ultGasto = f ? "f:" + f.id : null; await salvaConversa(p);
     return envia(p.telefone, `Anotado como *custo fixo*: ${nome}, ${L.dinheiro(g.valor)} por mês (${L.CATS[cat].toLowerCase()}). Eu somo todo mês sozinha, a partir deste.\n\nSe errei, diga _apaga esse gasto_. Quando parar de pagar, diga _cancelei ${nome.toLowerCase()}_.`);
@@ -1194,7 +1198,7 @@ async function lancaGasto(p: Perfil, g: { valor: number; categoria: string; desc
   const { data: n } = await db.from("gastos").insert({ dono: p.id, data: hoje, valor: g.valor, categoria: cat, descricao: g.descricao, origem: "whatsapp", midia: midia?.caminho || null, obra: c.atual && !c.pausada && /\b(cliente|obra|visita)\b/.test(L.norm(g.descricao)) ? c.atual : null }).select("id").single();
   c.ultGasto = n ? "g:" + n.id : null; await salvaConversa(p);
   const [de, ate] = mesDe(hoje), d = await dadosGastos(p.id, de), m = L.somaGastos(d.gastos, d.fixos, de, ate);
-  return envia(p.telefone, `Anotado: ${L.dinheiro(g.valor)}, ${L.CATS[cat].toLowerCase()}. Em ${L.mesAno(hoje)} você já gastou ${L.dinheiro(m.total)} para trabalhar.${cat === "outros" ? "\n\nColoquei em Outros. Se não for gasto de trabalho, diga _apaga esse gasto_." : ""}`);
+  return envia(p.telefone, `Anotado: ${L.dinheiro(g.valor)}, ${L.CATS[cat].toLowerCase()}. Em ${mesNome(hoje)} você já gastou ${L.dinheiro(m.total)} para trabalhar.${cat === "outros" ? "\n\nColoquei em Outros. Se não for gasto de trabalho, diga _apaga esse gasto_." : ""}`);
 }
 async function gastosFalado(p: Perfil, hoje: string) {
   const [de, ate] = mesDe(hoje), ano = hoje.slice(0, 4) + "-01-01", d = await dadosGastos(p.id, ano);
@@ -1209,7 +1213,7 @@ async function gastosFalado(p: Perfil, hoje: string) {
     sobra = `\n\nSua comissão do mês até agora: ${L.dinheiro(com)}. Tirando os gastos, ${com - m.total >= 0 ? "sobram" : "faltam"} *${L.dinheiro(Math.abs(com - m.total))}*.`;
   }
   const { count: visitas } = await db.from("eventos").select("id", { count: "exact", head: true }).eq("dono", p.id).ilike("texto", "Feito: Visit%").gte("criado_em", de + "T00:00:00-03:00");
-  return envia(p.telefone, `*Seus gastos de trabalho*\n\n*${L.mesAno(hoje)}:* ${L.dinheiro(m.total)}${m.fixo ? ` (${L.dinheiro(m.fixo)} de custos fixos)` : ""}\n${cats}${visitas ? `\nCada visita feita no mês saiu por cerca de ${L.dinheiro(m.total / visitas)}.` : ""}\n\n*No ano:* ${L.dinheiro(a.total)}.${sobra}\n\nNo painel, a aba *Financeiro* mostra mês a mês.`);
+  return envia(p.telefone, `*Seus gastos de trabalho*\n\n*Em ${mesNome(hoje)}:* ${L.dinheiro(m.total)}${m.fixo ? ` (${L.dinheiro(m.fixo)} de custos fixos)` : ""}\n${cats}${(visitas || 0) >= 3 ? `\nCada visita feita no mês saiu por cerca de ${L.dinheiro(Math.round(m.total / visitas!))}.` : ""}\n\n*No ano:* ${L.dinheiro(a.total)}.${sobra}\n\nNo painel, a aba *Financeiro* mostra mês a mês.`);
 }
 /** "apaga esse gasto", "não, foram 180": mexe no último lançamento. */
 async function mexeNoUltimoGasto(p: Perfil, texto: string, n0: string): Promise<boolean> {
@@ -1540,15 +1544,19 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
   let n0 = L.norm(texto).replace(/[.!]+$/g, "");
   // só um valor, logo depois de fechar uma venda: é o valor dela, mesmo com tarefa aberta
   if (!c.aguarda && !it && /\b(quanto (eu )?(ja )?(vendi|fechei|faturei)|quanto (eu )?tenho (pra|para) fechar|minha previsao|meu faturamento|previsao de (vendas|faturamento))\b/.test(n0)) return previsaoFalada(p, hoje);
+  if (!c.aguarda && /\b(gasto|despesa|lancamento|custo)\b/.test(n0) && (await mexeNoUltimoGasto(p, texto, n0))) return;
+  if (!c.aguarda) {
+    const mc = n0.match(/^(cancelei|parei de pagar|nao pago mais|encerrei|nao tenho mais)\s+(?:o |a |os |as |meu |minha )?(.{3,40})$/);
+    if (mc) {
+      const { data: fs } = await db.from("custos_fixos").select("id,nome").eq("dono", p.id).or(`ate.is.null,ate.gt.${hoje}`);
+      const pal = (t: string) => L.norm(t).split(/\s+/).filter((w) => w.length >= 4 && !SOLTAS.has(w));
+      const alvo = pal(mc[2]), f = ((fs as any[]) ?? []).find((x) => pal(x.nome).some((w) => alvo.includes(w)));
+      if (f) { await db.from("custos_fixos").update({ ate: hoje }).eq("id", f.id); return envia(p.telefone, `Pronto. *${f.nome}* deixa de entrar nos seus custos fixos a partir do mês que vem.`); }
+    }
+  }
   if (!it && (!c.aguarda || c.aguarda === "gastos_fixos" || c.aguarda === "quer_gastos")) {
     if (/\b(quanto (eu )?(ja )?gastei|meus gastos|minhas despesas|quanto (eu )?gasto|quanto custa (pra|para) (eu )?trabalhar|gastos de trabalho)\b/.test(n0) && c.aguarda !== "quer_gastos") return gastosFalado(p, hoje);
     if (c.aguarda !== "gastos_fixos" && (await mexeNoUltimoGasto(p, texto, n0))) return;
-    const mc = !c.aguarda ? n0.match(/^(cancelei|parei de pagar|nao pago mais|encerrei|nao tenho mais)\s+(?:o |a |os |as |meu |minha )?(.{3,40})$/) : null;
-    if (mc) {
-      const { data: fs } = await db.from("custos_fixos").select("id,nome").eq("dono", p.id).is("ate", null);
-      const f = ((fs as any[]) ?? []).find((x) => L.norm(x.nome).includes(mc[2].trim()) || mc[2].includes(L.norm(x.nome)));
-      if (f) { await db.from("custos_fixos").update({ ate: hoje }).eq("id", f.id); return envia(p.telefone, `Pronto. *${f.nome}* deixa de entrar nos seus custos fixos a partir do mês que vem.`); }
-    }
     if (!c.aguarda) { const g = L.achaGasto(texto); if (g) return lancaGasto(p, g, hoje, midia); }
   }
   const soSim = SIM.test(n0) && (!it || it === "comecar");
@@ -1778,7 +1786,7 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
     const itens = texto.split(/[,;\n]|\s+e\s+(?=[a-zà-ú])/i).map((x) => x.trim()).filter(Boolean), feitos: string[] = [];
     for (const item of itens.slice(0, 8)) {
       const valor = L.valorGasto(item); if (!valor) continue;
-      const cat = L.categoriaGasto(item), nome = (item.replace(/[\d.,]+/g, " ").replace(/\b(reais|r\$|por m[eê]s|mensal|de|do|da)\b\s*$/gi, " ").replace(/\s+/g, " ").trim() || L.CATS[cat]).slice(0, 40);
+      const cat = L.categoriaGasto(item), nome = nomeFixo(item, cat);
       await db.from("custos_fixos").insert({ dono: p.id, nome, categoria: cat, valor, desde: hoje });
       feitos.push(`${nome}: ${L.dinheiro(valor)}`);
     }

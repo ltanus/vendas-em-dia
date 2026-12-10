@@ -92,7 +92,7 @@ main{flex:1;padding:14px 16px 40px;display:flex;flex-direction:column;gap:18px}
       <a href="#obras" id="aba-obras">Clientes</a>
       <a href="#funil" id="aba-funil">Funil</a>
       <a href="#mapa" id="aba-mapa">Mapa</a>
-      <a href="#previsao" id="aba-previsao">Previsão</a>
+      <a href="#previsao" id="aba-previsao">Financeiro</a>
     </nav>
   </header>
   <div class="aviso" id="aviso" hidden></div>
@@ -136,6 +136,13 @@ main{flex:1;padding:14px 16px 40px;display:flex;flex-direction:column;gap:18px}
 .pv-leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13.5px;color:var(--mut);margin-top:6px}
 .pv-leg i{display:inline-block;width:14px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .pv-dica{position:absolute;pointer-events:none;background:var(--ink);color:#fff;font-size:13px;line-height:1.35;padding:7px 10px;border-radius:10px;white-space:nowrap;transform:translate(-50%,-100%);margin-top:-8px;z-index:3}
+.pv-cat{display:grid;grid-template-columns:minmax(110px,200px) 1fr auto;gap:12px;align-items:center;padding:7px 0;font-size:15px}
+.pv-cat div{height:14px;background:var(--bg);border-radius:4px;overflow:hidden}.pv-cat i{display:block;height:100%;background:#33689A;border-radius:0 4px 4px 0}
+.pv-cat b{min-width:64px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (max-width:560px){.pv-cat{grid-template-columns:1fr auto}.pv-cat div{grid-column:1/-1;order:3}}
+.pv-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}
+.pv-g{cursor:default}.pv-g:hover{background:none}
+.lk{background:none;border:0;padding:6px 4px;margin-left:6px;font:inherit;font-size:13.5px;color:var(--ac);text-decoration:underline;cursor:pointer}
 .pv-meta{height:8px;border-radius:4px;background:var(--lin);overflow:hidden;margin-top:8px}.pv-meta i{display:block;height:100%;background:var(--ok)}
 .pv-l{display:grid;grid-template-columns:minmax(0,2fr) auto auto minmax(96px,auto);gap:12px;align-items:center;width:100%;padding:11px 14px;background:none;border:0;border-bottom:1px solid var(--lin);text-align:left;font:inherit;color:inherit;cursor:pointer}
 .pv-l:last-child{border-bottom:0}.pv-l:hover{background:var(--bg)}
@@ -326,7 +333,7 @@ function linha(o,acoes){
     (acoes?'<div class="acoes so-edita">'+acoes+'</div>':'')+'</div>';
 }
 // ---------- jeitos de ver: linhas largas ou finas, agrupar, funil em colunas ou em linhas (fica guardado neste navegador)
-var VER={dens:"larga",funil:"colunas",agrupa:"nao",per:"mes"};
+var VER={dens:"larga",funil:"colunas",agrupa:"nao",per:"mes",fin:"vendas"};
 try{var _v=JSON.parse(localStorage.getItem("baba_ver")||"{}");for(var _k in VER)if(typeof _v[_k]==="string")VER[_k]=_v[_k]}catch(e){}
 function guardaVer(){try{localStorage.setItem("baba_ver",JSON.stringify(VER))}catch(e){}}
 function seg(chave,ops,rotulo){return '<span class="seg" role="group" aria-label="'+esc(rotulo)+'">'+ops.map(function(o){return '<button type="button" data-ver="'+chave+':'+o[0]+'" aria-pressed="'+(VER[chave]===o[0])+'">'+esc(o[1])+'</button>'}).join("")+'</span>'}
@@ -786,7 +793,87 @@ function somaPrev(de,ate){
 }
 function mesIni(n){var d=new Date();d.setDate(1);d.setMonth(d.getMonth()+n);return iso_(d)}
 function mesFim(ini){var d=new Date(ini+"T12:00:00");d.setMonth(d.getMonth()+1);d.setDate(0);return iso_(d)}
+var CATS={combustivel:"Combustível",alimentacao:"Alimentação",pedagio:"Pedágio e estacionamento",veiculo:"Veículo",celular:"Celular e internet",material:"Material e amostras",viagem:"Hospedagem e viagem",outros:"Outros"};
+var CAT_RE=[["combustivel",/\b(gasolina|combustivel|abasteci\w*|etanol|alcool|diesel|gnv|posto)\b/],["pedagio",/\b(pedagio|estacionamento|zona azul|rotativo)\b/],["alimentacao",/\b(almoco|jantar|janta|lanche|cafe|restaurante|refeicao|comida|marmita|padaria)\b/],["veiculo",/\b(oficina|mecanico|oleo|pneu|pneus|revisao|lavagem|lava jato|seguro|ipva|licenciamento|parcela|manutencao|borracheiro|multa)\b/],["celular",/\b(celular|internet|chip|recarga|telefone)\b/],["viagem",/\b(hotel|pousada|hospedagem|passagem|onibus|aviao|uber|taxi|viagem)\b/],["material",/\b(material|amostra|amostras|pasta|catalogo|caneta|impressao|xerox|cartao|brinde|uniforme|papelaria)\b/]];
+function catDe(t){t=String(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");for(var i=0;i<CAT_RE.length;i++)if(CAT_RE[i][1].test(t))return CAT_RE[i][0];return "outros"}
+function buscaGastos(){
+  if(E.gastosPedido||!sb)return;E.gastosPedido=true;
+  sb.from("gastos").select("id,data,valor,categoria,descricao").is("apagado_em",null).gte("data",mesIni(-12)).order("data",{ascending:false}).order("criado_em",{ascending:false}).limit(3000).then(function(r){E.gastos=r.data||[];if(rota()==="previsao")desenha()},function(){E.gastos=[]});
+  sb.from("custos_fixos").select("id,nome,categoria,valor,desde,ate").order("criado_em").limit(200).then(function(r){E.fixos=r.data||[];if(rota()==="previsao")desenha()},function(){E.fixos=[]});
+}
+function somaGastos(de,ate){
+  var r={variavel:0,fixo:0,total:0,cat:{},n:0};
+  (E.gastos||[]).forEach(function(g){if(g.data>=de&&g.data<=ate){r.variavel+=+g.valor;r.n++;r.cat[g.categoria]=(r.cat[g.categoria]||0)+ +g.valor}});
+  for(var m=de.slice(0,7);m<=ate.slice(0,7);){(E.fixos||[]).forEach(function(f){if(f.desde.slice(0,7)<=m&&(!f.ate||f.ate.slice(0,7)>=m)){r.fixo+=+f.valor;r.cat[f.categoria]=(r.cat[f.categoria]||0)+ +f.valor}});var d=new Date(m+"-01T12:00:00");d.setMonth(d.getMonth()+1);m=iso_(d).slice(0,7)}
+  r.total=r.variavel+r.fixo;return r;
+}
+function telaGastos(){
+  buscaGastos();buscaVendas();
+  var per=VER.per||"mes",nM=per==="mes"?1:per==="tri"?3:12,de=mesIni(1-nM),ate=mesFim(mesIni(0)),u=E.usuario||{};
+  var h='<div class="verbar"><span>Período</span>'+seg("per",[["mes","Este mês"],["tri","Últimos 3 meses"],["ano","Últimos 12 meses"]],"Período dos gastos")+'</div>';
+  if(E.gastos===undefined||E.fixos===undefined||E.vendas===undefined)return h+'<div class="vazio">Carregando os gastos…</div>';
+  var t=somaGastos(de,ate),com=+u.comissao_pct>0?+u.comissao_pct/100:0,vend=0;(E.vendas||[]).forEach(function(v){if(v.data>=de&&v.data<=ate)vend+=+v.valor||0});
+  var rot=per==="mes"?"em "+mesAno(de):"de "+mesAno(de)+" a "+mesAno(ate),sobra=vend*com-t.total;
+  h+='<section class="sec"><h2>Gastos de trabalho '+esc(rot)+'</h2><div class="pv-num">'+
+    '<div class="pv-cx"><small>Gasto para trabalhar</small><b>'+reais(t.total)+'</b><span>'+(t.fixo?reais(t.fixo)+' de custos fixos e '+reais(t.variavel)+' lançados':t.n+(t.n===1?' lançamento':' lançamentos'))+'</span></div>'+
+    (com?'<div class="pv-cx"><small>Sua comissão no período</small><b>'+reais(vend*com)+'</b><span>'+String(+u.comissao_pct).replace(".",",")+'% sobre '+reais(vend)+' em vendas fechadas</span></div>'+
+      '<div class="pv-cx"><small>'+(sobra>=0?'Sobrou':'Faltou')+'</small><b style="color:var('+(sobra>=0?'--ok':'--crit')+')">'+reais(Math.abs(sobra))+'</b><span>Comissão menos os gastos</span></div>'
+      :'<div class="pv-cx" style="grid-column:span 2"><small>Quanto sobrou</small><span style="font-size:15px;color:var(--ink);margin-top:6px">Para eu calcular quanto sobra, informe o percentual da sua comissão em Conta (o botão com o seu nome).</span></div>')+'</div></section>';
+  var cats=Object.keys(t.cat).map(function(k){return [k,t.cat[k]]}).sort(function(a,b){return b[1]-a[1]}),mx=cats.length?cats[0][1]:1;
+  h+='<section class="sec"><div class="pv-graf"><h3>Onde o dinheiro foi</h3><p>Por tipo de gasto, do maior para o menor.</p>'+(cats.length?cats.map(function(c){
+      return '<div class="pv-cat" title="'+esc(CATS[c[0]]||c[0])+': '+reais(c[1])+' ('+Math.round(100*c[1]/t.total)+'% do total)"><span>'+esc(CATS[c[0]]||c[0])+'</span><div><i style="width:'+Math.max(1.5,100*c[1]/mx)+'%"></i></div><b>'+reais(c[1])+'</b></div>'}).join(""):'<div style="color:var(--mut);font-size:15px;padding:8px 0">Nenhum gasto neste período.</div>')+'</div></section>';
+  h+='<section class="sec">'+grafGastos()+'</section>';
+  h+='<section class="sec"><h2>Lançar um gasto</h2><form id="formGasto" class="pv-form" novalidate><label class="campo">Valor (R$)<input id="gsValor" inputmode="decimal" placeholder="200"></label><label class="campo">O que foi<input id="gsDesc" placeholder="Gasolina, almoço com cliente…" maxlength="90"></label><label class="campo">Data<input id="gsData" type="date" value="'+hoje()+'" max="'+hoje()+'"></label><button type="submit" class="bt pri">Lançar</button></form><p class="msg" id="gsMsg" role="alert" style="margin:6px 2px 0"></p><p style="color:var(--mut);font-size:14px;margin:4px 2px 0">Mais rápido: mande para a Babá <i>200 de gasolina</i> ou a foto do cupom.</p></section>';
+  var gs=(E.gastos||[]).slice(0,E.maisGastos||25);
+  h+='<section class="sec"><h2>Lançamentos <small>'+(E.gastos||[]).length+' em 12 meses</small></h2>'+(gs.length?'<div class="lista fina">'+gs.map(function(g){
+      return '<div class="pv-l pv-g"><span class="n" title="'+esc(g.descricao||"")+'">'+esc(g.descricao||CATS[g.categoria]||"Gasto")+'</span><span class="val">'+reais2(g.valor)+'</span><span class="pill s-prosp">'+esc(CATS[g.categoria]||"Outros")+'</span><span class="q">'+br(g.data)+' <button type="button" class="lk" data-apaga-gasto="'+esc(g.id)+'" aria-label="Apagar este gasto">apagar</button></span></div>'}).join("")+'</div>'+((E.gastos||[]).length>gs.length?'<p><button type="button" class="bt" id="maisGastos">Mostrar mais 25</button></p>':''):'<div class="vazio">Nenhum gasto lançado ainda.</div>')+'</section>';
+  var fx=(E.fixos||[]).filter(function(f){return !f.ate||f.ate>=hoje()});
+  h+='<section class="sec"><h2>Custos fixos <small>entram sozinhos todo mês</small></h2>'+(fx.length?'<div class="lista fina">'+fx.map(function(f){
+      return '<div class="pv-l pv-g"><span class="n">'+esc(f.nome)+'</span><span class="val">'+reais2(f.valor)+' por mês</span><span class="pill s-prosp">'+esc(CATS[f.categoria]||"Outros")+'</span><span class="q">desde '+esc(mesAno(f.desde))+' <button type="button" class="lk" data-encerra-fixo="'+esc(f.id)+'">encerrar</button></span></div>'}).join("")+'</div>':'<div class="vazio">Nenhum custo fixo. Exemplos: celular, internet, seguro do carro.</div>')+
+    '<form id="formFixo" class="pv-form" novalidate style="margin-top:12px"><label class="campo">Custo fixo<input id="fxNome" placeholder="Celular do trabalho" maxlength="40"></label><label class="campo">Valor por mês (R$)<input id="fxValor" inputmode="decimal" placeholder="120"></label><button type="submit" class="bt">Adicionar custo fixo</button></form><p class="msg" id="fxMsg" role="alert" style="margin:6px 2px 0"></p></section>';
+  return h;
+}
+function reais2(n){n=+n||0;return "R$ "+(Number.isInteger(n)?n.toLocaleString("pt-BR"):n.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}))}
+// gasto por mês, 12 meses para trás: lançados em cor cheia, fixos em hachura
+function grafGastos(){
+  var ms=[];for(var i=-11;i<=0;i++){var ini=mesIni(i),t=somaGastos(ini,mesFim(ini));ms.push({rot:MESES[+ini.slice(5,7)-1],ano:ini.slice(2,4),v:t.variavel,f:t.fixo,atual:i===0})}
+  var est=window.innerWidth<600,W=est?340:640,H=220,L0=46,R=8,T=18,B=30,max=Math.max.apply(null,ms.map(function(m){return m.v+m.f}))||1,e=escala(max),ph=H-T-B,pw=(W-L0-R)/ms.length,bw=Math.min(30,pw*.62);
+  var y=function(v){return T+ph-ph*v/e.topo},g='<defs><pattern id="hachg" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#E3EDF6"/><rect width="2.5" height="6" fill="#8FB3D3"/></pattern></defs>';
+  for(var v=0;v<=e.topo+1;v+=e.passo)g+='<line x1="'+L0+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#E6E1DA" stroke-width="1"/><text x="'+(L0-8)+'" y="'+(y(v)+4)+'" text-anchor="end">'+reaisCurto(v)+'</text>';
+  var maior=ms.reduce(function(a,m){return m.v+m.f>a.v+a.f?m:a},ms[0]);
+  ms.forEach(function(m,i){
+    var x=L0+pw*i+(pw-bw)/2,yf=y(m.f),yt=y(m.f+m.v),tot=m.f+m.v;
+    if(m.f>0)g+='<path d="'+barra(x,yf,bw,y(0)-yf,m.v>0?0:4)+'" fill="url(#hachg)" stroke="#33689A" stroke-width="1"/>';
+    if(m.v>0)g+='<path d="'+barra(x,yt,bw,(m.f>0?yf-2:y(0))-yt,4)+'" fill="#33689A"/>';
+    if(tot>0&&(m===maior||m.atual))g+='<text class="v" x="'+(x+bw/2)+'" y="'+(yt-6)+'" text-anchor="middle">'+reaisCurto(tot)+'</text>';
+    if(!est||i%2===1)g+='<text x="'+(x+bw/2)+'" y="'+(H-12)+'" text-anchor="middle"'+(m.atual?' class="v"':'')+'>'+m.rot+(!est&&(i===0||m.rot==="jan")?"/"+m.ano:"")+'</text>';
+    g+='<rect class="pv-alvo" x="'+(L0+pw*i)+'" y="'+T+'" width="'+pw+'" height="'+ph+'" fill="transparent" data-dica="'+esc(m.rot+"/"+m.ano+(tot?" · "+reais(tot)+(m.f?" ("+reais(m.f)+" fixos)":""):" · nada"))+'"/>';
+  });
+  return '<div class="pv-graf"><h3>Gasto por mês</h3><p>Os últimos 12 meses.</p><svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Barras do gasto por mês nos últimos 12 meses, com custos fixos e gastos lançados">'+g+'</svg><div class="pv-leg"><span><i style="background:#33689A"></i>Lançados</span><span><i style="background:repeating-linear-gradient(45deg,#8FB3D3 0 2.5px,#E3EDF6 2.5px 6px);outline:1px solid #33689A"></i>Custos fixos</span></div></div>';
+}
+document.addEventListener("submit",function(ev){
+  var f=ev.target;if(f.id!=="formGasto"&&f.id!=="formFixo")return;ev.preventDefault();if(!sb||E.ocupado)return;
+  var fixo=f.id==="formFixo",msg=$(fixo?"#fxMsg":"#gsMsg"),valor=valorDigitado($(fixo?"#fxValor":"#gsValor").value),desc=$(fixo?"#fxNome":"#gsDesc").value.trim();
+  if(!valor){msg.textContent="Digite o valor, por exemplo 200 ou 45,90.";return}
+  if(fixo&&!desc){msg.textContent="Diga qual é o custo, por exemplo Celular do trabalho.";return}
+  E.ocupado=true;msg.textContent="";
+  var q=fixo?sb.from("custos_fixos").insert({nome:desc,categoria:catDe(desc),valor:valor,desde:hoje()}):sb.from("gastos").insert({valor:valor,descricao:desc||null,categoria:catDe(desc),data:$("#gsData").value||hoje(),origem:"painel"});
+  q.select().single().then(function(r){E.ocupado=false;if(r.error||!r.data){msg.textContent="Não consegui guardar. Tente de novo.";return}
+    if(fixo)E.fixos=(E.fixos||[]).concat([r.data]);else E.gastos=[r.data].concat(E.gastos||[]).sort(function(a,b){return a.data<b.data?1:a.data>b.data?-1:0});desenha()},function(){E.ocupado=false;msg.textContent="Sem conexão. Tente de novo."});
+});
+document.addEventListener("click",function(ev){
+  var t=ev.target;if(t.id==="maisGastos"){E.maisGastos=(E.maisGastos||25)+25;desenha();return}
+  var a=t.closest("[data-apaga-gasto]"),e=t.closest("[data-encerra-fixo]");if((!a&&!e)||!sb||E.ocupado)return;
+  var bt=a||e;if(bt.getAttribute("data-certeza")!=="1"){bt.setAttribute("data-certeza","1");bt.textContent=a?"apagar mesmo?":"encerrar mesmo?";setTimeout(function(){if(bt.isConnected){bt.removeAttribute("data-certeza");bt.textContent=a?"apagar":"encerrar"}},4000);return}
+  E.ocupado=true;
+  if(a){var id=a.getAttribute("data-apaga-gasto");sb.from("gastos").update({apagado_em:new Date().toISOString()}).eq("id",id).then(function(){E.ocupado=false;E.gastos=(E.gastos||[]).filter(function(g){return g.id!==id});desenha()},function(){E.ocupado=false})}
+  else{var idf=e.getAttribute("data-encerra-fixo");sb.from("custos_fixos").update({ate:hoje()}).eq("id",idf).then(function(){E.ocupado=false;(E.fixos||[]).forEach(function(f){if(f.id===idf)f.ate=hoje()});desenha()},function(){E.ocupado=false})}
+});
 function telaPrevisao(){
+  var cab='<div class="verbar">'+seg("fin",[["vendas","Vendas"],["gastos","Gastos"]],"Parte do financeiro")+'</div>';
+  return cab+(VER.fin==="gastos"?telaGastos():telaVendas());
+}
+function telaVendas(){
   buscaVendas();
   var per=VER.per||"mes",nMeses=per==="mes"?1:per==="tri"?3:12,de=mesIni(0),ate=mesFim(mesIni(nMeses-1)),t=somaPrev(de,ate),u=E.usuario||{};
   var props=propostas().sort(function(a,b){return quandoFecha(a)<quandoFecha(b)?-1:1}),venc=props.filter(function(o){return (o.prop_fecha||"9")<hoje()}).length;
