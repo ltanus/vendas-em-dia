@@ -561,7 +561,7 @@ async function ganhou(p: Perfil, o: L.Obra, texto: string, hoje: string) {
   if (c.atual === o.id) c.feitas = (c.feitas || 0) + 1;
   if (c.tri && c.tri.atual === o.id) c.tri.feitas = (c.tri.feitas || 0) + 1;
   c.ultima = o.id;
-  await envia(p.telefone, `Parabéns pela venda! *${o.emp}* agora é cliente.${valorDito ? " Somei " + L.dinheiro(valorDito) + " no seu faturamento." : ""}\n\nJá deixei marcado: ${L.dataFalada(data, hoje)}, ${acao === "ligar" ? "ligar" : "passar lá"} para confirmar se chegou tudo certo e perguntar da próxima obra. Depois eu te lembro dele de tempos em tempos.`);
+  await envia(p.telefone, `Parabéns pela venda! *${o.emp}* agora é cliente.${valorDito ? " Somei " + L.dinheiro(valorDito) + " no seu faturamento." : (o as ComProp).prop_valor ? " Fechou pelos " + L.dinheiro((o as ComProp).prop_valor) + " da proposta? Se foi outro valor, me diga." : " Fechou por quanto? Me diga o valor que eu somo no seu faturamento."}\n\nJá deixei marcado: ${L.dataFalada(data, hoje)}, ${acao === "ligar" ? "ligar" : "passar lá"} para confirmar se chegou tudo certo e perguntar da próxima obra. Depois eu te lembro dele de tempos em tempos.`);
   return segue(p, o.id, hoje);
 }
 async function perdeu(p: Perfil, o: L.Obra, texto: string, hoje: string) {
@@ -682,6 +682,13 @@ async function anotacao(p: Perfil, texto: string, hoje: string, midia?: Midia | 
   if (citada) {
     const o = (await obra(citada, p.id))!;
     await anotaEm(p, o, texto, hoje, midia); c.ultima = o.id;
+    const dataDita = texto ? L.achaData(texto, hoje) : null;
+    if (texto && L.mandouProposta(texto) && (!dataDita || dataDita <= hoje)) { // "mandei a proposta hoje" é relato, não tarefa: marca o retorno e segue
+      const sp = L.sugerePasso("proposta", "Proposta enviada", hoje, !!o.tel, p.combinados), nova = dia(p, sp.data);
+      await altera(p, o, { prox: nova, acao: sp.acao, acao_nota: sp.nota, tentativas: 0, adiamentos: 0, ...((o as any).prop_em ? {} : { prop_em: hoje }) }, `Próximo passo: ${L.ACOES[sp.acao].toLowerCase()} em ${L.br(nova)}`, hoje);
+      await salvaConversa(p);
+      return envia(p.telefone, `Guardei em *${o.emp}*, agora em *${L.rot("Proposta enviada", p.etapas)}*. Próximo passo: *${L.ACOES[sp.acao].toLowerCase()} ${L.dataFalada(nova, hoje)}*. Eu te lembro.`);
+    }
     if (await aplicaProximoPasso(p, o, texto, hoje)) return salvaConversa(p);
     if (o.prox) { await salvaConversa(p); return envia(p.telefone, `Guardei em *${o.emp}*. O combinado continua: ${L.ACOES[L.acaoDe(o)].toLowerCase()} ${L.dataFalada(o.prox, hoje)}.`); }
     c.aguarda = "proximo"; c.obra = o.id; c.depoisAvanca = false; await salvaConversa(p);
@@ -1472,9 +1479,20 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
   let forcado: string | null = null, extraObra: { entrega: string | null; unidades: number | null } | null = null, tipoIA: string | null = null;
 
   let n0 = L.norm(texto).replace(/[.!]+$/g, "");
+  // só um valor, logo depois de fechar uma venda: é o valor dela, mesmo com tarefa aberta
+  if (!c.aguarda && !it && texto.length <= 40 && L.achaValor(texto, true) && !L.achaData(texto, hoje)) {
+    const { data: v } = await db.from("vendas").select("id,cliente,obra").eq("dono", p.id).eq("origem", "a confirmar").gt("criado_em", new Date(Date.now() - 30 * 60e3).toISOString()).order("criado_em", { ascending: false }).limit(1).maybeSingle();
+    if (v) {
+      const valor = L.achaValor(texto, true)!;
+      await db.from("vendas").update({ valor, origem: "whatsapp" }).eq("id", v.id);
+      if (v.obra) await registra(p.id, v.obra, "baba", "acao", "Venda registrada: " + L.dinheiro(valor));
+      const ini = hoje.slice(0, 8) + "01", { props, vendas } = await dadosPrevisao(p.id), m = L.previsao(props, vendas, ini, L.somaDias(L.somaMeses(ini, 1), -1), hoje);
+      return envia(p.telefone, `Somado: ${L.dinheiro(valor)} da venda para *${v.cliente}*. Você fechou ${L.dinheiro(m.fechado)} em ${L.mesAno(hoje)}.`);
+    }
+  }
   // o que as regras não entendem, a IA interpreta (só existe com a chave ANTHROPIC_API_KEY)
   const curtaData = texto.length <= 24 && !texto.includes("?") && ["proximo", "tri", "retentar", "desiste"].includes(c.aguarda) && !!L.achaData(texto, hoje); // resposta curta a "quando você volta?"
-  if (!it && !botao && !SIM.test(n0) && !curtaData && texto.length >= 3 && !["nome", "motivo", "partida", "chegada"].includes(c.aguarda) && (texto.length > 600 || !L.resultado(texto)) && env("ANTHROPIC_API_KEY")) {
+  if (!it && !botao && !SIM.test(n0) && !curtaData && texto.length >= 3 && !["nome", "motivo", "partida", "chegada"].includes(c.aguarda) && !(["prop", "prop_chance", "venda_valor"].includes(c.aguarda) && texto.length <= 60) && (texto.length > 600 || !L.resultado(texto)) && env("ANTHROPIC_API_KEY")) {
     const r = await interpreta(p, texto, hoje);
     if (r) {
       tipoIA = typeof r.tipo === "string" ? r.tipo : null;
