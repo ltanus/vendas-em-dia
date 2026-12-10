@@ -3,364 +3,374 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Babá de Vendas: a secretária de WhatsApp que organiza o dia do vendedor</title>
-<meta name="description" content="A Babá de Vendas é uma secretária 24 horas no WhatsApp para vendedores e representantes. Ela guarda seus clientes, diz o que fazer a cada dia, monta a rota e não deixa nenhum contato esfriar.">
-<meta property="og:title" content="Babá de Vendas">
-<meta property="og:description" content="Nunca mais termine o dia sentindo que ele foi perdido.">
-<meta property="og:type" content="website">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M12 8h40a8 8 0 0 1 8 8v24a8 8 0 0 1-8 8H30L16 59V48h-4a8 8 0 0 1-8-8V16a8 8 0 0 1 8-8z' fill='%230e6b55'/%3E%3Cpath d='M20 28l9 9 16-17' fill='none' stroke='%23ffc93c' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>Babá de Vendas · a sua secretária no WhatsApp</title>
+<meta name="description" content="A Babá de Vendas é uma secretária de WhatsApp para quem vende na rua. Ela guarda seus clientes, lembra cada retorno e diz o que fazer agora.">
+<meta name="theme-color" content="#F7F5F2">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath d='M24 5C13.5 5 5 12.6 5 22c0 4.6 2 8.7 5.3 11.8L8 42l9.6-4.3c2 .6 4.2.9 6.4.9 10.5 0 19-7.6 19-17S34.5 5 24 5z' fill='%23C8542E'/%3E%3Cpath d='M16 22.5l5.5 5.5L32 17' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script>
 /* Links antigos do painel (com token de acesso ou com as abas) continuam funcionando: seguem para /painel/. */
-(function(){var h=location.hash,s=location.search;if(/[?&]t=/.test(s)||/^#(hoje|obras|funil)$/.test(h))location.replace("painel/"+s+h)})();
+(function(){var h=location.hash,s=location.search;if(/[?&]t=/.test(s)||/^#(hoje|obras|funil|mapa)$/.test(h))location.replace("painel/"+s+h)})();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..800&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Figtree:wght@400;500;600;700&display=swap">
 <style>
-/* Identidade: a placa de obra e o capacete encontram a conversa de WhatsApp com uma mãe.
-   Verde Babá para a voz dela, amarelo capacete só para o "feito", papel frio de fundo. Títulos largos em Archivo, como letreiro de obra. */
+/* Identidade visual v1 (pasta "Id Visual Baba"): calma, ordem e calor humano.
+   Fundo claro, muito respiro, linhas finas no lugar de sombras, e uma única cor de destaque, a terracota,
+   só em botão principal e ponto de atenção. Títulos em Bricolage Grotesque, texto em Figtree. */
 :root{
-  --papel:#f6f7f4; --branco:#ffffff; --tinta:#15211d; --cinza:#566460; --linha:#d7dcd6;
-  --verde:#0e6b55; --verde-escuro:#0a4f3f; --verde-claro:#dcefe8; --capacete:#ffc93c;
-  --ft:"Archivo","Arial Narrow",Arial,sans-serif; --fc:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
-  --larg:1120px;
+  --fundo:#F7F5F2; --sup:#FFFFFF; --texto:#2E2A26; --sec:#6B645C; --linha:#E6E1DA;
+  --dest:#C8542E; --dest-h:#A8431F; --dest-suave:#FBEAE2;
+  --ok:#2F7D55; --ok-s:#E3F3EA; --hoje:#9A5B0C; --hoje-s:#FCEFD9; --atr:#B83A3A; --atr-s:#FBE7E5;
+  --quente:#B8432B; --quente-s:#FCE6DF; --morno:#7D6912; --morno-s:#F6F0D3; --frio:#33689A; --frio-s:#E3EDF6;
+  --ft:"Bricolage Grotesque","Trebuchet MS",sans-serif; --fc:"Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;overflow-x:clip;background:var(--papel);color:var(--tinta);font:400 18px/1.55 var(--fc);-webkit-text-size-adjust:100%}
-h1,h2,h3{font-family:var(--ft);font-stretch:112%;margin:0;line-height:1.08;text-wrap:balance;letter-spacing:-.01em}
-h1{font-size:clamp(2.3rem,5.6vw,4rem);font-weight:800}
-h2{font-size:clamp(1.8rem,4vw,2.9rem);font-weight:750}
-h3{font-size:1.25rem;font-weight:700;font-stretch:105%;line-height:1.2}
-p{margin:0;max-width:62ch}
-a{color:var(--verde)}
-:focus-visible{outline:3px solid var(--verde);outline-offset:3px;border-radius:4px}
-.cont{width:100%;max-width:var(--larg);margin:0 auto;padding:0 22px}
-.bloco{padding:clamp(56px,9vw,112px) 0}
-.intro{font-size:1.15rem;color:var(--cinza);margin-top:14px}
+body{margin:0;background:var(--fundo);color:var(--texto);font:400 18px/1.55 var(--fc);-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:var(--ft);font-weight:600;text-wrap:balance}
+p{text-wrap:pretty}
+a{color:var(--dest)}
+a:hover{color:var(--dest-h)}
+:focus-visible{outline:2px solid var(--dest);outline-offset:3px;border-radius:6px}
+.miolo{max-width:1160px;margin:0 auto;padding-left:20px;padding-right:20px}
+.faixa{padding-top:clamp(64px,9vw,112px);padding-bottom:clamp(64px,9vw,112px)}
+.branca{background:var(--sup);border-top:1px solid var(--linha);border-bottom:1px solid var(--linha)}
+.olho{font-size:15px;font-weight:700;color:var(--dest);letter-spacing:.08em;text-transform:uppercase;margin-bottom:12px}
+.titulo{font-size:clamp(32px,4.4vw,46px);line-height:1.1;letter-spacing:-.02em}
+.sub{color:var(--sec);font-size:19px}
+.cab{max-width:640px;margin-bottom:48px;display:flex;flex-direction:column;gap:16px}
+.cab .olho{margin-bottom:-4px}
 
-/* botões */
-.bt{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:14px 24px;border-radius:12px;font:600 1.05rem var(--fc);text-decoration:none;border:2px solid transparent;cursor:pointer}
-.bt-pri{background:var(--verde);color:#fff}
-.bt-pri:hover{background:var(--verde-escuro)}
-.bt-sec{border-color:var(--tinta);color:var(--tinta);background:transparent}
-.bt-sec:hover{background:var(--tinta);color:var(--papel)}
-.bt-claro{background:var(--capacete);color:var(--tinta)}
-.bt-claro:hover{background:#ffd866}
+.bt{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 28px;border-radius:999px;font:600 18px var(--fc);text-decoration:none;border:1.5px solid transparent;cursor:pointer}
+.bt.pri{background:var(--dest);color:#fff}
+.bt.pri:hover{background:var(--dest-h);color:#fff}
+.bt.seg{background:var(--sup);color:var(--texto);border-color:var(--linha)}
+.bt.seg:hover{border-color:#C9C1B6;color:var(--texto)}
+.pill{display:inline-block;font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px;white-space:nowrap}
+.p-atr{color:var(--atr);background:var(--atr-s)}.p-hoje{color:var(--hoje);background:var(--hoje-s)}.p-ok{color:var(--ok);background:var(--ok-s)}
+.p-quente{color:var(--quente);background:var(--quente-s)}.p-morno{color:var(--morno);background:var(--morno-s)}.p-frio{color:var(--frio);background:var(--frio-s)}
 
 /* topo */
-.topo{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--papel) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--linha)}
-.topo .cont{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px}
-.marca{display:flex;align-items:center;gap:10px;font:800 1.15rem var(--ft);font-stretch:112%;color:var(--tinta);text-decoration:none;white-space:nowrap}
-.marca svg{width:34px;height:34px;flex:none}
-.topo nav{display:flex;align-items:center;gap:8px}
-.topo nav a.link{white-space:nowrap;padding:12px 12px;color:var(--tinta);text-decoration:none;font-weight:500;font-size:1rem;border-radius:8px}
-.topo nav a.link:hover{background:var(--verde-claro)}
-.topo .bt{min-height:46px;padding:10px 16px;font-size:1rem}
-.topo nav a.link .so-g{display:inline}
-@media (max-width:640px){.topo nav a.some{display:none}.topo .bt span,.topo nav a.link .so-g{display:none}.topo nav a.link{text-transform:capitalize}.marca{font-size:1.02rem}.marca svg{width:28px;height:28px}}
+.topo{position:sticky;top:0;z-index:10;background:rgba(247,245,242,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--linha)}
+.topo .miolo{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:14px;padding-bottom:14px}
+.marca{display:flex;align-items:center;gap:10px;color:var(--texto);text-decoration:none;font:700 21px var(--ft);letter-spacing:-.01em;white-space:nowrap}
+.marca span{font-weight:500;color:var(--sec)}
+.topo nav{display:flex;align-items:center;gap:24px}
+.topo nav a{color:var(--sec);font-size:16px;font-weight:500;text-decoration:none}
+.topo nav a:hover{color:var(--texto)}
+.topo nav a.cta{background:var(--dest);color:#fff;font-weight:600;padding:10px 18px;border-radius:999px;min-height:44px;display:inline-flex;align-items:center}
+.topo nav a.cta:hover{background:var(--dest-h)}
+.curto{display:none}
+@media (max-width:820px){.topo nav a.some{display:none}.topo nav{gap:14px}}
+@media (max-width:520px){.largo{display:none}.curto{display:inline}.marca{font-size:18px;gap:8px}.marca svg{width:28px;height:28px}.topo nav{gap:12px}.topo nav a.cta{padding:8px 14px}}
 
 /* abertura */
-.abre{padding:clamp(36px,6vw,80px) 0 clamp(48px,7vw,96px)}
-.abre .cont{display:grid;grid-template-columns:1.15fr .85fr;gap:clamp(28px,5vw,72px);align-items:center}
-.abre p.intro{font-size:1.25rem;max-width:34ch;color:var(--tinta)}
-.abre .acoes{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
-.abre small{display:block;margin-top:14px;color:var(--cinza);font-size:.95rem}
-@media (max-width:860px){.abre .cont{grid-template-columns:1fr}}
+.abertura{display:flex;flex-wrap:wrap;gap:56px;align-items:center;padding-top:clamp(48px,8vw,96px);padding-bottom:clamp(56px,8vw,104px)}
+.abertura .txt{flex:1 1 440px;min-width:0}
+.selo{display:inline-flex;align-items:center;gap:8px;background:var(--sup);border:1px solid var(--linha);border-radius:999px;padding:6px 14px;font-size:15px;color:var(--sec);font-weight:500}
+.selo i{width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.abertura h1{font-size:clamp(40px,6vw,64px);line-height:1.05;letter-spacing:-.025em;margin:24px 0 20px}
+.abertura .lead{font-size:clamp(19px,2vw,21px);color:var(--sec);max-width:520px;margin-bottom:32px}
+.acoes{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.nota{font-size:15px;color:var(--sec);margin-top:20px}
+.abertura .lado{flex:1 1 380px;min-width:0;display:flex;justify-content:center}
+.fone{width:100%;max-width:420px;background:var(--sup);border:1px solid var(--linha);border-radius:28px;overflow:hidden;box-shadow:0 24px 60px -30px rgba(80,60,40,.25)}
+.fone-topo{display:flex;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid var(--linha)}
+.avatar{width:40px;height:40px;border-radius:50%;background:var(--dest-suave);display:flex;align-items:center;justify-content:center;flex:none}
+.fone-topo b{display:block;font-size:17px}.fone-topo small{font-size:14px;color:var(--ok)}
+.conversa{background:var(--fundo);padding:20px 16px;display:flex;flex-direction:column;gap:10px}
+.dia-chip{align-self:center;font-size:13px;color:var(--sec);background:var(--sup);border:1px solid var(--linha);border-radius:999px;padding:3px 12px}
+.balao{max-width:88%;padding:12px 14px;font-size:16px;line-height:1.45}
+.balao.ela{align-self:flex-start;background:var(--sup);border:1px solid var(--linha);border-radius:18px 18px 18px 4px}
+.balao.eu{align-self:flex-end;background:var(--dest-suave);border-radius:18px 18px 4px 18px}
+.balao .rot{display:block;font-size:13px;font-weight:700;color:var(--dest);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
+.audio{display:flex;align-items:center;gap:12px}
+.audio .play{width:34px;height:34px;border-radius:50%;background:var(--dest);display:flex;align-items:center;justify-content:center;flex:none}
+.audio .play::after{content:"";border-left:11px solid #fff;border-top:7px solid transparent;border-bottom:7px solid transparent;margin-left:3px}
+.onda{display:flex;align-items:center;gap:3px;height:28px}
+.onda i{width:3px;border-radius:2px;background:var(--dest);opacity:.55}
+.audio small{font-size:13px;color:var(--sec)}
+.fala{align-self:flex-end;max-width:85%;font-size:14px;color:var(--sec);font-style:italic;padding:0 6px;text-align:right}
 
-/* a conversa: é o coração da página */
-.conversa{background:var(--branco);border:1px solid var(--linha);border-radius:22px;padding:18px 16px 20px;display:flex;flex-direction:column;gap:10px;box-shadow:0 24px 60px -30px rgba(14,107,85,.45)}
-.conversa header{display:flex;align-items:center;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--linha);margin-bottom:4px}
-.conversa header svg{width:38px;height:38px}
-.conversa header b{font:700 1.05rem var(--ft);display:block;line-height:1.1}
-.conversa header span{font-size:.85rem;color:var(--cinza)}
-.fala{max-width:86%;padding:10px 13px;border-radius:14px;font-size:.98rem;line-height:1.42}
-.fala time{display:block;font-size:.74rem;color:var(--cinza);margin-top:3px;text-align:right}
-.fala.baba{align-self:flex-start;background:var(--verde-claro);border-bottom-left-radius:4px}
-.fala.eu{align-self:flex-end;background:var(--tinta);color:#fff;border-bottom-right-radius:4px}
-.fala.eu time{color:#b9c6c1}
-.fala b{font-weight:600}
-.fala .feito{display:inline-block;background:var(--capacete);color:var(--tinta);font-weight:600;padding:0 6px;border-radius:5px}
-@media (prefers-reduced-motion:no-preference){
-  .conversa .fala{opacity:0;transform:translateY(8px);animation:chega .45s ease forwards}
-  .conversa .fala:nth-of-type(1){animation-delay:.3s}.conversa .fala:nth-of-type(2){animation-delay:1.5s}
-  .conversa .fala:nth-of-type(3){animation-delay:2.4s}.conversa .fala:nth-of-type(4){animation-delay:4s}
-  .conversa .fala:nth-of-type(5){animation-delay:4.9s}
-  @keyframes chega{to{opacity:1;transform:none}}
-}
+/* um dia */
+.grade3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px}
+.hora{background:var(--fundo);border:1px solid var(--linha);border-radius:24px;padding:28px;display:flex;flex-direction:column;gap:18px}
+.hora-topo{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.hora h3{font-size:26px;letter-spacing:-.01em}
+.hora time{font-size:15px;color:var(--sec);font-variant-numeric:tabular-nums}
+.hora .balao{max-width:none}
+.hora p.d{color:var(--sec);font-size:17px}
 
-/* faixa da promessa */
-.faixa{background:var(--tinta);color:var(--papel)}
-.faixa .cont{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;padding-top:44px;padding-bottom:44px}
-.faixa h3{color:var(--capacete);margin-bottom:6px}
-.faixa p{font-size:1rem;color:#d5ddd9}
-@media (max-width:760px){.faixa .cont{grid-template-columns:1fr;gap:22px}}
-
-/* o dia: é uma sequência de verdade, por isso a linha do tempo */
-.dia{display:grid;grid-template-columns:1fr;gap:0;margin-top:40px;border-left:3px solid var(--verde);margin-left:8px}
-.hora{position:relative;padding:0 0 34px 30px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:24px;align-items:start}
-.hora:last-child{padding-bottom:0}
-.hora::before{content:"";position:absolute;left:-10.5px;top:6px;width:18px;height:18px;border-radius:50%;background:var(--papel);border:3px solid var(--verde)}
-.hora .quando{font:800 1.5rem var(--ft);font-stretch:112%;color:var(--verde);line-height:1.1}
-.hora h3{margin:4px 0 8px}
-.hora p{font-size:1.02rem;color:var(--cinza)}
-.hora .fala{max-width:100%;align-self:start}
-@media (max-width:760px){.hora{grid-template-columns:1fr;gap:12px}}
-
-/* o que ela faz: grupos em texto corrido, sem cartões iguais */
-.faz{display:grid;grid-template-columns:repeat(2,1fr);gap:0 56px;margin-top:36px}
-.grupo{padding:26px 0;border-top:2px solid var(--tinta)}
-.grupo h3{font-size:1.45rem;margin-bottom:12px}
-.grupo ul{margin:0;padding:0;list-style:none;display:grid;gap:10px}
-.grupo li{padding-left:26px;position:relative;font-size:1.02rem}
-.grupo li::before{content:"";position:absolute;left:0;top:.5em;width:14px;height:8px;border-left:3px solid var(--verde);border-bottom:3px solid var(--verde);transform:rotate(-45deg)}
-.grupo li em{font-style:normal;color:var(--cinza)}
-@media (max-width:760px){.faz{grid-template-columns:1fr}}
+/* o que ela faz */
+.grade4{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:1px;background:var(--linha);border:1px solid var(--linha);border-radius:24px;overflow:hidden}
+.faz{background:var(--sup);padding:32px 28px;display:flex;flex-direction:column;gap:12px}
+.faz h3{font-size:26px;letter-spacing:-.01em}
+.faz ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;color:var(--sec);font-size:17px}
+.faz li{padding-left:16px;position:relative}
+.faz li::before{content:"";position:absolute;left:0;top:.68em;width:6px;height:6px;border-radius:50%;background:var(--linha)}
 
 /* painel */
-.painel{background:var(--verde-claro)}
-.painel .cont{display:grid;grid-template-columns:.9fr 1.1fr;gap:clamp(28px,5vw,64px);align-items:center}
-.tela{background:var(--papel);border:1px solid var(--linha);border-radius:16px;padding:18px;box-shadow:0 20px 50px -28px rgba(21,33,29,.5)}
-.tela .abas{display:flex;gap:22px;border-bottom:1px solid var(--linha);font:700 .92rem var(--ft);color:var(--cinza)}
-.tela .abas span{padding:0 0 10px}
-.tela .abas .ativa{color:var(--tinta);border-bottom:3px solid var(--verde);margin-bottom:-1px}
-.tela h4{font:800 1.35rem var(--ft);margin:16px 0 2px}
-.tela .sub{font-size:.9rem;color:var(--cinza);margin-bottom:12px}
-.cartao{background:var(--branco);border:1px solid var(--linha);border-left:5px solid var(--capacete);border-radius:10px;padding:12px;margin-top:10px}
-.cartao .selo{display:inline-block;background:var(--verde-claro);color:var(--verde);font:700 .78rem var(--ft);padding:5px 8px;border-radius:6px}
-.cartao b{display:block;font:700 1.08rem var(--ft);margin:8px 0 2px}
-.cartao span.det{font-size:.88rem;color:var(--cinza)}
-.cartao .bts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.cartao .bts i{font-style:normal;font-size:.86rem;font-weight:600;padding:8px 11px;border-radius:8px;border:1px solid var(--linha);background:var(--branco)}
-.cartao .bts i:first-child{background:var(--verde);border-color:var(--verde);color:#fff}
-@media (max-width:860px){.painel .cont{grid-template-columns:1fr}}
+.painel-cab{display:flex;flex-wrap:wrap;gap:24px 48px;align-items:flex-end;justify-content:space-between;margin-bottom:40px}
+.painel-cab>div{max-width:600px}
+.painel-cab p{max-width:400px;color:var(--sec)}
+.mesa{background:var(--fundo);border:1px solid var(--linha);border-radius:24px;padding:clamp(12px,2vw,20px);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
+.cartao{background:var(--sup);border:1px solid var(--linha);border-radius:18px;padding:20px;min-width:0}
+.cartao-topo{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px;font-weight:700;font-size:18px}
+.cartao-topo small{font-size:14px;color:var(--sec);font-weight:400}
+.item{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--linha)}
+.item .cx{width:22px;height:22px;border-radius:7px;border:2px solid #D8D1C8;flex:none}
+.item .ini{width:38px;height:38px;border-radius:50%;background:#F1EDE7;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;color:var(--sec);flex:none}
+.item .t{flex:1;min-width:0}.item .t b{display:block;font-size:16px;font-weight:600}.item .t span{font-size:14px;color:var(--sec)}
+.funil{display:flex;flex-direction:column;gap:10px}
+.funil div{display:flex;align-items:center;gap:12px}
+.funil dt{width:118px;font-size:15px;color:var(--sec);flex:none}
+.funil dd{margin:0;flex:1;display:flex;flex-wrap:wrap;gap:6px}
+.funil dd span{font-size:14px;padding:5px 10px;border-radius:10px;background:var(--fundo);border:1px solid var(--linha)}
+.mapa{position:relative;height:210px;border-radius:14px;background:#F1EDE7;overflow:hidden}
+.mapa svg{position:absolute;inset:0;width:100%;height:100%}
+.leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--sec);margin-top:12px}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+.painel-pe{margin-top:28px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;color:var(--sec);font-size:17px}
 
-/* para quem / confiança */
-.duas{display:grid;grid-template-columns:1fr 1fr;gap:clamp(28px,5vw,72px)}
-.duas ul{margin:18px 0 0;padding:0;list-style:none;display:grid;gap:14px}
-.duas li{padding-left:18px;border-left:3px solid var(--capacete)}
-.duas li b{display:block}
-.duas li span{color:var(--cinza);font-size:1.02rem}
-@media (max-width:760px){.duas{grid-template-columns:1fr}}
+/* para quem e dados */
+.grade2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:20px}
+.caixa{background:var(--sup);border:1px solid var(--linha);border-radius:24px;padding:clamp(28px,4vw,44px)}
+.caixa h2{font-size:clamp(28px,3.4vw,36px);line-height:1.15;letter-spacing:-.02em;margin-bottom:24px}
+.pontos{display:flex;flex-direction:column;gap:16px;margin:0;padding:0;list-style:none}
+.pontos li{display:flex;gap:14px;align-items:flex-start}
+.pontos li::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--dest);margin-top:9px;flex:none}
+.pontos.verde li::before{background:var(--ok)}
+.pontos b{font-weight:700}
 
 /* perguntas */
-.perg{margin-top:28px;border-top:2px solid var(--tinta)}
-.perg details{border-bottom:1px solid var(--linha)}
-.perg summary{cursor:pointer;list-style:none;padding:20px 44px 20px 0;font:700 1.15rem var(--ft);position:relative}
-.perg summary::-webkit-details-marker{display:none}
-.perg summary::after{content:"+";position:absolute;right:6px;top:50%;transform:translateY(-50%);font:500 1.7rem var(--fc);color:var(--verde)}
-.perg details[open] summary::after{content:"–"}
-.perg details p{padding:0 0 22px;color:var(--cinza)}
+.perguntas{max-width:820px}
+.perguntas .titulo{margin-bottom:36px}
+.faq{border-top:1px solid var(--linha)}
+.faq details{border-bottom:1px solid var(--linha)}
+.faq summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 0;min-height:64px;font-size:19px;font-weight:600}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";width:32px;height:32px;border-radius:50%;border:1.5px solid var(--linha);display:flex;align-items:center;justify-content:center;flex:none;font-size:20px;color:var(--dest);font-weight:500}
+.faq details[open] summary::after{content:"–"}
+.faq p{padding:0 48px 24px 0;color:var(--sec)}
 
-/* chamada final */
-.fim{background:var(--verde);color:#fff}
-.fim .cont{display:grid;grid-template-columns:1.2fr .8fr;gap:32px;align-items:center}
-.fim h2{color:#fff}
-.fim p{color:#d4ece4;margin-top:14px;font-size:1.15rem}
-.fim .acoes{display:flex;flex-direction:column;gap:12px;align-items:flex-start}
-.fim .tel{font:700 1.3rem var(--ft);color:#fff}
-@media (max-width:760px){.fim .cont{grid-template-columns:1fr}}
-
-footer{padding:34px 0 46px;font-size:.95rem;color:var(--cinza)}
-footer .cont{display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px}
-footer a{color:var(--cinza)}
+/* chamada final e rodapé */
+.final{text-align:center;display:flex;flex-direction:column;align-items:center;padding-top:clamp(72px,10vw,128px);padding-bottom:clamp(72px,10vw,128px)}
+.final h2{font-size:clamp(34px,5vw,54px);line-height:1.08;letter-spacing:-.025em;margin:28px 0 16px;max-width:760px}
+.final p{color:var(--sec);font-size:19px;max-width:520px;margin-bottom:36px}
+.final .bt{min-height:60px;font-size:19px;padding:0 34px}
+.final .tel{margin:18px 0 0;font-size:16px}
+.rodape{border-top:1px solid var(--linha)}
+.rodape .miolo{padding-top:28px;padding-bottom:28px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;font-size:15px;color:var(--sec)}
+.rodape nav{display:flex;gap:20px;flex-wrap:wrap}
+.rodape a{color:var(--sec);text-decoration:none}.rodape a:hover{color:var(--texto);text-decoration:underline}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
 
 <header class="topo">
-  <div class="cont">
+  <div class="miolo">
     <a class="marca" href="#inicio" aria-label="Babá de Vendas, início">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M12 8h40a8 8 0 0 1 8 8v24a8 8 0 0 1-8 8H30L16 59V48h-4a8 8 0 0 1-8-8V16a8 8 0 0 1 8-8z" fill="#0e6b55"/><path d="M20 28l9 9 16-17" fill="none" stroke="#ffc93c" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      Babá de Vendas
+      <svg width="34" height="34" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5C13.5 5 5 12.6 5 22c0 4.6 2 8.7 5.3 11.8L8 42l9.6-4.3c2 .6 4.2.9 6.4.9 10.5 0 19-7.6 19-17S34.5 5 24 5z" fill="#C8542E"/><path d="M16 22.5l5.5 5.5L32 17" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <b>Babá <span>de Vendas</span></b>
     </a>
-    <nav aria-label="Principal">
-      <a class="link some" href="#dia">Como funciona</a>
-      <a class="link some" href="#faz">O que ela faz</a>
-      <a class="link some" href="#perguntas">Perguntas</a>
-      <a class="link" href="painel/"><span class="so-g">Entrar no </span>painel</a>
-      <a class="bt bt-pri" href="https://wa.me/5531995704429?text=oi" target="_blank" rel="noopener">Falar<span>com a Babá</span></a>
+    <nav aria-label="Seções">
+      <a class="some" href="#dia">Um dia</a>
+      <a class="some" href="#faz">O que ela faz</a>
+      <a class="some" href="#perguntas">Perguntas</a>
+      <a href="painel/"><span class="largo">Entrar no painel</span><span class="curto">Painel</span></a>
+      <a class="cta" href="https://wa.me/5531995704429?text=oi">Começar</a>
     </nav>
   </div>
 </header>
 
-<main id="inicio">
-
-<section class="abre">
-  <div class="cont">
-    <div>
-      <h1>Nunca mais termine o dia sentindo que ele foi perdido.</h1>
-      <p class="intro">A Babá de Vendas é uma secretária de WhatsApp para quem vende na rua. Você conta dos seus clientes do seu jeito. Ela guarda tudo, diz o que fazer a cada dia e não deixa nenhum contato esfriar.</p>
-      <div class="acoes">
-        <a class="bt bt-pri" href="https://wa.me/5531995704429?text=oi" target="_blank" rel="noopener">Mandar um oi para a Babá</a>
-        <a class="bt bt-sec" href="#dia">Ver como é um dia com ela</a>
-      </div>
-      <small>Sem aplicativo para instalar. O cadastro são quatro perguntas, pela própria conversa.</small>
-    </div>
-
-    <div class="conversa" role="img" aria-label="Exemplo de conversa: a Babá avisa as tarefas do dia, o vendedor responde, ela manda a primeira tarefa com o roteiro e ele marca como feita.">
-      <header>
-        <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M12 8h40a8 8 0 0 1 8 8v24a8 8 0 0 1-8 8H30L16 59V48h-4a8 8 0 0 1-8-8V16a8 8 0 0 1 8-8z" fill="#0e6b55"/><path d="M20 28l9 9 16-17" fill="none" stroke="#ffc93c" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <div><b>Babá de Vendas</b><span>sua secretária 24 horas</span></div>
-      </header>
-      <div class="fala baba">Bom dia, Carlos! Hoje você tem <b>6 tarefas</b>: 3 mensagens, 2 ligações e 1 visita. Ficou 1 de ontem, e a gente começa por ela. Podemos começar?<time>08:00</time></div>
-      <div class="fala eu">bora<time>08:04</time></div>
-      <div class="fala baba"><b>1/6 · Ligar para o Marcos</b>, da Construtora Horizonte. A obra do Buritis está na estrutura.<br><br>Abra assim: “Marcos, tudo bem? Vi que a obra subiu bastante. Já dá para a gente falar do piso das áreas comuns?”<time>08:04</time></div>
-      <div class="fala eu">liguei, ele pediu proposta pra sexta<time>08:31</time></div>
-      <div class="fala baba"><span class="feito">Feito!</span> Marquei: enviar proposta na sexta. Faltam 5 para a sua meta de hoje. Vamos para a próxima?<time>08:31</time></div>
-    </div>
-  </div>
-</section>
-
-<section class="faixa" aria-label="O que muda no seu dia">
-  <div class="cont">
-    <div><h3>Você não precisa lembrar de nada</h3><p>Viu uma obra, falou com um cliente, prometeu voltar em seis meses? Conte para ela. No dia certo, ela te chama.</p></div>
-    <div><h3>Você não precisa decidir por onde começar</h3><p>Ela põe o dia em ordem de importância e manda uma tarefa de cada vez, com o que falar em cada uma.</p></div>
-    <div><h3>Você não fica sem ter o que fazer</h3><p>Acabou a lista? Ela sempre tem a próxima: uma negociação esfriando, um pós-venda, um cliente novo para procurar.</p></div>
-  </div>
-</section>
-
-<section class="bloco" id="dia">
-  <div class="cont">
-    <h2>Um dia com a Babá</h2>
-    <p class="intro">Ela trabalha no horário que você escolher e nos dias em que você trabalha. Fora isso, responde a qualquer hora que você chamar.</p>
-    <div class="dia">
-      <div class="hora">
-        <div><div class="quando">De manhã</div><h3>O resumo do dia e a primeira tarefa</h3><p>Uma mensagem curta com o que você tem para hoje. Você diz “ok” e ela manda a primeira, já com o roteiro: como abrir a ligação, o que perguntar, a mensagem pronta para enviar.</p></div>
-        <div class="fala baba">Hoje você tem 6 tarefas. Podemos começar? Vou te mandar uma por vez, e você vai me falando <b>feito</b>, <b>outro dia</b> ou <b>não respondeu</b>.</div>
-      </div>
-      <div class="hora">
-        <div><div class="quando">Na rua</div><h3>Você fala, ela anota</h3><p>Áudio, texto, foto da placa da obra, o contato encaminhado da agenda. Ela entende, guarda no cliente certo e pergunta quando você volta nele.</p></div>
-        <div class="fala eu">vi uma obra nova no Sion, 12 andares, mestre de obras é o João, volto em 15 dias</div>
-      </div>
-      <div class="hora">
-        <div><div class="quando">À tarde</div><h3>Um toque, só se precisar</h3><p>Se sobrou tarefa e você sumiu, ela passa para ver como você está. Se o dia apertou, diga “só o mínimo” e ela separa as três mais importantes.</p></div>
-        <div class="fala baba">Ainda dá tempo de fazer as 2 que faltam. Se o dia apertou, diga <b>só o mínimo</b> que eu separo o essencial.</div>
-      </div>
-      <div class="hora">
-        <div><div class="quando">No fim do dia</div><h3>O que você fez, e o que fica para amanhã</h3><p>Ela fecha o dia com o seu resultado, pergunta com jeito do que ficou para trás e leva o resto para o dia seguinte. Nada se perde.</p></div>
-        <div class="fala baba">Por hoje é só. Você fez 5 contatos e mandou 1 proposta. <span class="feito">Meta batida!</span> Amanhã tem 4 te esperando.</div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="bloco" id="faz" style="padding-top:0">
-  <div class="cont">
-    <h2>O que ela faz por você</h2>
-    <p class="intro">Tudo pela conversa. Você pede do seu jeito, sem decorar comando.</p>
-    <div class="faz">
-      <div class="grupo">
-        <h3>Organiza</h3>
-        <ul>
-          <li>Guarda cada cliente com contatos, telefone, bairro e tudo o que já foi conversado.</li>
-          <li>Lembra do retorno no dia certo, seja em três dias ou em seis meses.</li>
-          <li>Avisa na hora marcada. <em>“Me lembra às 14h de ligar pro Marcos.”</em></li>
-          <li>Lê a sua lista de clientes em Excel, PDF ou foto do caderno.</li>
-        </ul>
-      </div>
-      <div class="grupo">
-        <h3>Conduz</h3>
-        <ul>
-          <li>Manda as tarefas por ordem de importância, uma de cada vez.</li>
-          <li>Entrega o roteiro de cada contato e a mensagem já escrita.</li>
-          <li>Sugere o próximo passo depois de cada “feito”.</li>
-          <li>Percebe quando você adia a mesma coisa e pergunta o que está travando.</li>
-        </ul>
-      </div>
-      <div class="grupo">
-        <h3>Abre caminho</h3>
-        <ul>
-          <li>Procura empresas e obras novas na sua região. <em>“Me arruma 10 construtoras.”</em></li>
-          <li>Descobre quem decide a compra dentro da empresa.</li>
-          <li>Estima quando a obra vai comprar, pela previsão de entrega.</li>
-          <li>Monta a rota das visitas na melhor ordem, com o mapa.</li>
-        </ul>
-      </div>
-      <div class="grupo">
-        <h3>Ensina</h3>
-        <ul>
-          <li>Prepara você antes de uma visita, com a ficha da empresa.</li>
-          <li>Sugere o que responder quando o cliente diz que está caro.</li>
-          <li>Mostra, toda semana, onde você avançou e onde está perdendo venda.</li>
-          <li>Comemora com você quando a venda fecha.</li>
-        </ul>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="bloco painel">
-  <div class="cont">
-    <div>
-      <h2>E um painel para ver tudo de uma vez</h2>
-      <p class="intro" style="color:var(--tinta)">O que você combina com a Babá aparece no painel, no celular ou no computador: as tarefas de hoje, todos os clientes e o funil de vendas. Para abrir, é só pedir o link a ela.</p>
-      <p style="margin-top:22px"><a class="bt bt-sec" href="painel/">Entrar no painel</a></p>
-    </div>
-    <div class="tela" aria-hidden="true">
-      <div class="abas"><span class="ativa">Hoje</span><span>Clientes</span><span>Funil</span></div>
-      <h4>4 tarefas para hoje</h4>
-      <div class="sub">2 feitas hoje. Faça e toque em Feito, Outro dia ou Não respondeu.</div>
-      <div class="cartao"><span class="selo">Enviar proposta</span><b>Marcos</b><span class="det">Construtora Horizonte, Buritis. Janela de compra aberta.</span><div class="bts"><i>Feito</i><i>Outro dia</i><i>Não respondeu</i></div></div>
-      <div class="cartao"><span class="selo">Visitar a obra</span><b>Edifício no Sion</b><span class="det">João, mestre de obras. Último contato há 15 dias.</span><div class="bts"><i>Feito</i><i>Outro dia</i><i>Não respondeu</i></div></div>
-    </div>
-  </div>
-</section>
-
-<section class="bloco">
-  <div class="cont duas">
-    <div>
-      <h2>Para quem ela foi feita</h2>
-      <ul>
-        <li><b>Representantes e vendedores externos</b><span>Quem passa o dia na rua e anota cliente no bloco de notas, na agenda ou numa conversa consigo mesmo.</span></li>
-        <li><b>Quem vende para obras e construtoras</b><span>A Babá nasceu com um representante de pisos e revestimentos. Ela entende fase de obra, placa, mestre de obras e a hora certa da compra.</span></li>
-        <li><b>Quem não quer aprender um sistema</b><span>Se você sabe mandar um áudio, já sabe usar.</span></li>
-      </ul>
-    </div>
-    <div>
-      <h2>O que ela faz com os seus dados</h2>
-      <ul>
-        <li><b>Nada se perde</b><span>Tudo o que você manda e tudo o que ela faz fica num registro permanente. Tirar um cliente da lista não apaga a história dele.</span></li>
-        <li><b>Nada entra sem o seu sim</b><span>O que ela acha na internet, ela mostra com a fonte e pergunta antes de guardar.</span></li>
-        <li><b>Seus clientes são só seus</b><span>Cada vendedor vê apenas a própria carteira.</span></li>
-        <li><b>Ela não fala com o seu cliente</b><span>A Babá conversa com você. Quem manda a mensagem para o cliente é você, do seu número.</span></li>
-      </ul>
-    </div>
-  </div>
-</section>
-
-<section class="bloco" id="perguntas" style="padding-top:0">
-  <div class="cont">
-    <h2>Perguntas que costumam aparecer</h2>
-    <div class="perg">
-      <details><summary>Preciso instalar alguma coisa?</summary><p>Não. A Babá é um contato no seu WhatsApp. O painel abre no navegador, pelo link que ela manda.</p></details>
-      <details><summary>Como eu começo?</summary><p>Mande um “oi” para ela. São quatro perguntas rápidas: seu nome, o que você vende, onde atende e quantos contatos quer fazer por dia. Depois ela pede a sua lista de clientes, ou vocês começam do zero.</p></details>
-      <details><summary>Ela entende áudio?</summary><p>Entende. Você pode contar do cliente falando, mandar a foto da placa da obra ou encaminhar o contato da agenda. Ela transforma em cadastro e pergunta o que faltou.</p></details>
-      <details><summary>E se eu não quiser ser cobrado o tempo todo?</summary><p>Você escolhe o quanto ela insiste: leve, normal ou firme. No modo leve, ela só aparece de manhã e no fim do dia. Dá para mudar a qualquer momento, falando com ela.</p></details>
-      <details><summary>Os dados que ela acha na internet são confiáveis?</summary><p>São dados públicos e podem estar desatualizados. Por isso ela sempre mostra onde achou e pede a sua confirmação antes de guardar.</p></details>
-      <details><summary>Quanto custa?</summary><p>A Babá está em fase piloto. Mande um “oi” para ela ou fale com a gente para saber as condições de entrada.</p></details>
-    </div>
-  </div>
-</section>
-
-<section class="bloco fim">
-  <div class="cont">
-    <div>
-      <h2>Comece pelo cliente que você ia esquecer.</h2>
-      <p>Conte para a Babá de uma obra que você viu esta semana. Em um minuto ela está guardada, com dia marcado para voltar.</p>
-    </div>
+<main>
+<section id="inicio" class="miolo abertura">
+  <div class="txt">
+    <div class="selo"><i></i>Mora no seu WhatsApp</div>
+    <h1>Nunca mais termine o dia sentindo que ele foi perdido.</h1>
+    <p class="lead">A Babá de Vendas é a sua secretária no WhatsApp. Você fala com ela como fala com gente. Ela guarda seus clientes, lembra cada retorno e diz o que fazer agora.</p>
     <div class="acoes">
-      <a class="bt bt-claro" href="https://wa.me/5531995704429?text=oi" target="_blank" rel="noopener">Mandar um oi para a Babá</a>
-      <span class="tel">(31) 99570-4429</span>
+      <a class="bt pri" href="https://wa.me/5531995704429?text=oi">Começar pelo WhatsApp</a>
+      <a class="bt seg" href="#dia">Ver um dia com ela</a>
+    </div>
+    <p class="nota">Sem aplicativo novo. O cadastro são cinco perguntas, na própria conversa.</p>
+  </div>
+  <div class="lado">
+    <div class="fone" role="img" aria-label="Exemplo de conversa: o vendedor manda um áudio contando da visita, e a Babá anota, marca o lembrete e diz a próxima tarefa.">
+      <div class="fone-topo">
+        <div class="avatar"><svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5C13.5 5 5 12.6 5 22c0 4.6 2 8.7 5.3 11.8L8 42l9.6-4.3c2 .6 4.2.9 6.4.9 10.5 0 19-7.6 19-17S34.5 5 24 5z" fill="#C8542E"/><path d="M16 22.5l5.5 5.5L32 17" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div><b>Babá de Vendas</b><small>online</small></div>
+      </div>
+      <div class="conversa">
+        <div class="dia-chip">Hoje, 10:42</div>
+        <div class="balao eu audio"><span class="play"></span><span class="onda"><i style="height:8px"></i><i style="height:14px"></i><i style="height:20px"></i><i style="height:12px"></i><i style="height:24px"></i><i style="height:18px"></i><i style="height:10px"></i><i style="height:16px"></i><i style="height:22px"></i><i style="height:26px"></i><i style="height:14px"></i><i style="height:9px"></i><i style="height:18px"></i><i style="height:24px"></i><i style="height:12px"></i><i style="height:20px"></i><i style="height:8px"></i><i style="height:15px"></i><i style="height:22px"></i><i style="height:11px"></i></span><small>0:24</small></div>
+        <div class="fala">"Saí da Construtora Horizonte. O Marcos quer orçamento de porcelanato até sexta."</div>
+        <div class="balao ela">Anotado! Coloquei a Construtora Horizonte em proposta. Quinta eu te lembro de mandar o orçamento para o Marcos.</div>
+        <div class="balao ela"><span class="rot">Próxima tarefa</span>Visitar a obra Vila Serena, no caminho. Pergunte pela Lúcia: é ela quem decide a compra de piso.</div>
+      </div>
     </div>
   </div>
 </section>
 
+<section id="dia" class="branca">
+  <div class="miolo faixa">
+    <div class="cab">
+      <div class="olho">Um dia com a Babá</div>
+      <h2 class="titulo">Ela acompanha você do café até a última visita.</h2>
+      <p class="sub">Você não precisa abrir sistema. Só responde quando ela chama, ou chama quando quiser.</p>
+    </div>
+    <div class="grade3">
+      <div class="hora">
+        <div class="hora-topo"><h3>Manhã</h3><time>8h00</time></div>
+        <div class="balao ela">Bom dia, Carlos! Hoje você tem 6 tarefas: 3 mensagens, 2 ligações e 1 visita. Podemos começar?</div>
+        <p class="d">O plano do dia chega antes de você sair. Ela manda uma tarefa de cada vez, com o que falar em cada uma.</p>
+      </div>
+      <div class="hora">
+        <div class="hora-topo"><h3>Na rua</h3><time>14h10</time></div>
+        <div class="balao eu" style="align-self:stretch">Vi uma obra nova no Sion, 12 andares. O mestre de obras é o João. Volto em 15 dias.</div>
+        <p class="d">Áudio, texto ou foto da placa da obra. Ela entende, guarda no cliente certo e marca o dia de voltar.</p>
+      </div>
+      <div class="hora">
+        <div class="hora-topo"><h3>Fim do dia</h3><time>18h00</time></div>
+        <div class="balao ela">Por hoje é só. Você fez 5 contatos e mandou 1 proposta. Meta batida! Amanhã tem 4 te esperando.</div>
+        <p class="d">Ela fecha o dia com o seu resultado e leva para amanhã o que ficou. Nada se perde.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faz" class="miolo faixa">
+  <div class="cab">
+    <div class="olho">O que ela faz</div>
+    <h2 class="titulo">Cuida da parte chata para você cuidar do cliente.</h2>
+  </div>
+  <div class="grade4">
+    <div class="faz">
+      <h3>Organiza</h3>
+      <ul><li>Guarda cada cliente com contatos, bairro e tudo o que já foi conversado.</li><li>Lembra do retorno no dia certo, em três dias ou em seis meses.</li><li>Lê a sua lista em Excel, PDF ou foto do caderno.</li></ul>
+    </div>
+    <div class="faz">
+      <h3>Conduz</h3>
+      <ul><li>Manda as tarefas por ordem de importância, com os clientes mais quentes primeiro.</li><li>Entrega o roteiro do contato e a mensagem já escrita.</li><li>Cobra com jeito quando algo atrasa.</li></ul>
+    </div>
+    <div class="faz">
+      <h3>Abre caminho</h3>
+      <ul><li>Traz obras novas de bases públicas oficiais, da sua região.</li><li>Estima a época em que a obra compra acabamento.</li><li>Monta a rota das visitas, com o mapa.</li></ul>
+    </div>
+    <div class="faz">
+      <h3>Ensina</h3>
+      <ul><li>Prepara você antes de uma visita.</li><li>Sugere o que responder quando o cliente diz que está caro.</li><li>Mostra, toda semana, onde você avançou e onde está perdendo venda.</li></ul>
+    </div>
+  </div>
+</section>
+
+<section id="painel" class="branca">
+  <div class="miolo faixa">
+    <div class="painel-cab">
+      <div>
+        <div class="olho">O painel</div>
+        <h2 class="titulo">Tudo o que você contou, arrumado numa tela.</h2>
+      </div>
+      <p>Para quando você estiver no escritório: tarefas de hoje, clientes, funil e mapa, no celular ou no computador.</p>
+    </div>
+    <div class="mesa" role="img" aria-label="Exemplo do painel: tarefas de hoje, clientes com a temperatura, funil e mapa com clientes e obras.">
+      <div class="cartao">
+        <div class="cartao-topo">Tarefas de hoje <small>terça-feira</small></div>
+        <div class="item"><span class="cx"></span><span class="t"><b>Mandar orçamento</b><span>Marcos · Construtora Horizonte</span></span><span class="pill p-atr">Atrasado</span></div>
+        <div class="item"><span class="cx"></span><span class="t"><b>Visita na obra</b><span>Lúcia · Vila Serena</span></span><span class="pill p-hoje">Hoje</span></div>
+        <div class="item"><span class="cx"></span><span class="t"><b>Ligar de volta</b><span>Rogério · Alicerce Engenharia</span></span><span class="pill p-hoje">Hoje</span></div>
+        <div class="item"><span class="cx"></span><span class="t"><b>Confirmar entrega</b><span>Paula · Pedra Alta</span></span><span class="pill p-ok">Em dia</span></div>
+      </div>
+      <div class="cartao">
+        <div class="cartao-topo">Clientes</div>
+        <div class="item"><span class="ini">MT</span><span class="t"><b>Marcos Teixeira</b><span>Construtora Horizonte</span></span><span class="pill p-quente">Quente</span></div>
+        <div class="item"><span class="ini">LR</span><span class="t"><b>Lúcia Ramos</b><span>Vila Serena Empreendimentos</span></span><span class="pill p-quente">Quente</span></div>
+        <div class="item"><span class="ini">RA</span><span class="t"><b>Rogério Alves</b><span>Alicerce Engenharia</span></span><span class="pill p-morno">Morno</span></div>
+        <div class="item"><span class="ini">PN</span><span class="t"><b>Paula Nunes</b><span>Pedra Alta Construções</span></span><span class="pill p-frio">Frio</span></div>
+      </div>
+      <div class="cartao">
+        <div class="cartao-topo">Funil</div>
+        <dl class="funil" style="margin:0">
+          <div><dt>Prospecção</dt><dd><span>Pedra Alta</span><span>Obra Rua das Acácias</span></dd></div>
+          <div><dt>Contato feito</dt><dd><span>Alicerce</span></dd></div>
+          <div><dt>Proposta</dt><dd><span>Horizonte</span><span>Vila Serena</span></dd></div>
+          <div><dt>Cliente</dt><dd><span>Casa Forte</span></dd></div>
+        </dl>
+      </div>
+      <div class="cartao">
+        <div class="cartao-topo">Mapa</div>
+        <div class="mapa">
+          <svg viewBox="0 0 320 210" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <path d="M-10 60 L120 40 L210 90 L330 70 M60 -10 L90 110 L40 220 M210 90 L190 220 M120 40 L150 -10 M90 110 L210 90 M250 -10 L270 75 L330 150" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+            <circle cx="92" cy="108" r="9" fill="#B8432B" stroke="#fff" stroke-width="2.5"/><circle cx="205" cy="92" r="9" fill="#B8432B" stroke="#fff" stroke-width="2.5"/>
+            <circle cx="150" cy="150" r="8" fill="#7D6912" stroke="#fff" stroke-width="2.5"/><circle cx="262" cy="52" r="7" fill="#33689A" stroke="#fff" stroke-width="2.5"/><circle cx="48" cy="170" r="7" fill="#33689A" stroke="#fff" stroke-width="2.5"/>
+            <circle cx="120" cy="62" r="7" fill="#fff" stroke="#2F7D55" stroke-width="2.5"/><circle cx="240" cy="150" r="9" fill="#fff" stroke="#2F7D55" stroke-width="2.5"/><circle cx="182" cy="182" r="6" fill="#fff" stroke="#2F7D55" stroke-width="2.5"/>
+          </svg>
+        </div>
+        <div class="leg"><span><i style="background:#B8432B"></i>Quente</span><span><i style="background:#7D6912"></i>Morno</span><span><i style="background:#33689A"></i>Frio</span><span><i style="background:#fff;border:2px solid #2F7D55"></i>Obra nova</span></div>
+      </div>
+    </div>
+    <div class="painel-pe"><a class="bt seg" href="painel/">Entrar no painel</a><span>Sem senha: você digita o seu celular e a Babá manda um código no WhatsApp.</span></div>
+  </div>
+</section>
+
+<section id="para-quem" class="miolo faixa grade2">
+  <div class="caixa">
+    <div class="olho">Para quem é</div>
+    <h2>Para quem vende na rua e vive no celular.</h2>
+    <ul class="pontos">
+      <li><p><b>Vendedor externo e representante.</b> Quem visita construtoras e empresas e não quer perder nenhum retorno.</p></li>
+      <li><p><b>Quem não gosta de sistema.</b> Nada de planilha ou tela complicada. Se você sabe mandar um áudio, já sabe usar.</p></li>
+      <li><p><b>Dono ou gestor de equipe.</b> Recebe o resumo do dia de cada vendedor que autorizar, sem ficar cobrando no grupo.</p></li>
+    </ul>
+  </div>
+  <div class="caixa">
+    <div class="olho">Seus dados</div>
+    <h2>Sua carteira de clientes é sua.</h2>
+    <ul class="pontos verde">
+      <li><p><b>Seus clientes são só seus.</b> Cada vendedor vê apenas a própria carteira. O gestor não vê clientes nem conversas.</p></li>
+      <li><p><b>Nada entra sem o seu sim.</b> O que ela acha em base pública ou na internet, ela mostra com a fonte e pergunta antes de guardar.</p></li>
+      <li><p><b>Ela não fala com o seu cliente.</b> A Babá conversa com você. Quem manda a mensagem para o cliente é você, do seu número.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section id="perguntas" class="branca">
+  <div class="miolo faixa perguntas">
+    <div class="olho">Perguntas frequentes</div>
+    <h2 class="titulo">Ficou alguma dúvida?</h2>
+    <div class="faq">
+      <details open><summary>Preciso instalar algum aplicativo?</summary><p>Não. Ela funciona no WhatsApp que você já usa. O painel abre no navegador e é opcional.</p></details>
+      <details><summary>Como eu começo?</summary><p>Mande um "oi" para ela. São cinco perguntas rápidas: seu nome, o que você vende, onde atende, quantos contatos quer fazer por dia e como é a sua venda. Depois ela pede a sua lista de clientes, ou vocês começam do zero.</p></details>
+      <details><summary>Posso mandar áudio?</summary><p>Pode. Áudio, texto, foto da placa da obra ou o contato encaminhado da agenda. Ela transforma em cadastro e pergunta o que faltou.</p></details>
+      <details><summary>De onde vêm as obras novas?</summary><p>De bases públicas oficiais: os alvarás da Prefeitura de Belo Horizonte e o Cadastro Nacional de Obras da Receita Federal. Ela separa as da sua região. São dados públicos e podem estar desatualizados, por isso ela mostra a fonte e pede a sua confirmação.</p></details>
+      <details><summary>E se eu não quiser ser cobrado o tempo todo?</summary><p>Você escolhe o quanto ela insiste: leve, normal ou firme. Dá para mudar a qualquer momento, falando com ela.</p></details>
+      <details><summary>Meu gestor vê minhas conversas?</summary><p>Não. Se você autorizar, ele recebe só o resumo do seu dia: contatos, propostas e vendas. Seus clientes e suas conversas continuam só seus, e você pode parar de compartilhar quando quiser.</p></details>
+      <details><summary>Quanto custa?</summary><p>A Babá está em fase piloto. Mande um "oi" para ela para saber as condições de entrada.</p></details>
+    </div>
+  </div>
+</section>
+
+<section id="comecar" class="miolo final">
+  <svg width="64" height="64" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5C13.5 5 5 12.6 5 22c0 4.6 2 8.7 5.3 11.8L8 42l9.6-4.3c2 .6 4.2.9 6.4.9 10.5 0 19-7.6 19-17S34.5 5 24 5z" fill="#C8542E"/><path d="M16 22.5l5.5 5.5L32 17" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <h2>Amanhã cedo, ela já te dá bom dia.</h2>
+  <p>Mande um "oi" no WhatsApp. Ela se apresenta e te ajuda a cadastrar os primeiros clientes ali mesmo, na conversa.</p>
+  <a class="bt pri" href="https://wa.me/5531995704429?text=oi">Começar pelo WhatsApp</a>
+  <p class="tel">(31) 99570-4429</p>
+</section>
 </main>
 
-<footer>
-  <div class="cont">
-    <span>Babá de Vendas. Uma secretária de WhatsApp para quem vende.</span>
-    <span><a href="painel/">Entrar no painel</a></span>
+<footer class="rodape">
+  <div class="miolo">
+    <span class="marca" style="font-size:17px"><b>Babá <span>de Vendas</span></b></span>
+    <nav aria-label="Rodapé">
+      <a href="#para-quem">Seus dados</a>
+      <a href="#perguntas">Perguntas</a>
+      <a href="painel/">Entrar no painel</a>
+    </nav>
   </div>
 </footer>
 
