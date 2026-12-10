@@ -1337,7 +1337,7 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
 
   let it = (botao && !botao.startsWith("achei") ? (botao as L.Intencao) : null) || L.intencao(texto);
   (p as any).falado = ehMidia ? texto : null;
-  let forcado: string | null = null, extraObra: { entrega: string | null; unidades: number | null } | null = null;
+  let forcado: string | null = null, extraObra: { entrega: string | null; unidades: number | null } | null = null, tipoIA: string | null = null;
 
   let n0 = L.norm(texto).replace(/[.!]+$/g, "");
   // o que as regras não entendem, a IA interpreta (só existe com a chave ANTHROPIC_API_KEY)
@@ -1345,6 +1345,7 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
   if (!it && !botao && !SIM.test(n0) && !curtaData && texto.length >= 3 && !["nome", "motivo", "partida", "chegada"].includes(c.aguarda) && (texto.length > 600 || !L.resultado(texto)) && env("ANTHROPIC_API_KEY")) {
     const r = await interpreta(p, texto, hoje);
     if (r) {
+      tipoIA = typeof r.tipo === "string" ? r.tipo : null;
       const lista = r.cliente ? await listaObras(p.id) : [];
       const idCli = r.cliente ? (lista.find((o) => L.norm(o.emp) === L.norm(String(r.cliente)))?.id || L.obraCitada(String(r.cliente), lista)) : null;
       const quando = typeof r.quando === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.quando) && r.quando >= hoje ? r.quando : null;
@@ -1689,6 +1690,11 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
     Object.assign(oo, campos);
     if (extraObra.entrega) await envia(p.telefone, await agendaPelaJanela(p, oo, hoje));
   };
+  // pedido pessoal (lembrete, compromisso que se repete) não é anotação do cliente da tarefa aberta
+  const pessoal = tipoIA === "lembrete" || tipoIA === "tarefa_pessoal" || /\b(lembrar sempre|me lembr\w* sempre|todo dia|todos os dias|toda semana|toda (segunda|terca|quarta|quinta|sexta)|fisioterapia|medico|dentista|academia|consulta medica)\b/.test(n0);
+  if (pessoal && !forcado) {
+    return envia(p.telefone, "Isso parece um lembrete seu, não de um cliente, então não anotei em cliente nenhum.\n\nEu ainda não sei repetir lembrete toda semana. Por enquanto consigo te lembrar uma vez, com dia e hora. Por exemplo: _me lembra domingo às 18h que segunda tem fisioterapia_." + (c.atual && !c.pausada ? "\n\nA tarefa aberta continua esperando: *feito*, *outro dia*, *não respondeu* ou *cancelar tarefa*." : ""));
+  }
   if (c.atual && !c.pausada && (!forcado || forcado === c.atual)) {
     const o = await obra(c.atual, p.id);
     if (o) {
