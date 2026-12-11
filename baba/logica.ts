@@ -777,134 +777,209 @@ export function corDaMarca(texto: string): string | null {
   for (const k of Object.keys(CORES)) if (new RegExp("\\b" + k + "\\b").test(n) && (!melhor || k.length > melhor.length)) melhor = k;
   return melhor ? CORES[melhor] : null;
 }
-/** Monta o PDF (A4) em blocos: cada bloco só aparece se tiver conteúdo. Três estilos: limpo, classico e marcante.
- *  Recebe a biblioteca pdf-lib de fora, para rodar igual no servidor e nos testes. */
+/** Monta o PDF (A4 retrato, coluna única, pensado para ler no celular) em blocos: cada bloco só aparece se tiver conteúdo.
+ *  Três modelos desenhados no Claude Design: limpo, classico e marcante. Recebe a pdf-lib de fora, para rodar igual no servidor e nos testes. */
 export async function pdfProposta(PDF: any, d: DadosProp): Promise<Uint8Array> {
-  const est = d.estilo === "classico" || d.estilo === "marcante" ? d.estilo : "limpo";
+  const est = d.estilo === "classico" || d.estilo === "marcante" ? d.estilo : "limpo", CL = est === "classico", MA = est === "marcante", LI = est === "limpo";
   const doc = await PDF.PDFDocument.create(), SF = PDF.StandardFonts;
-  const f = await doc.embedFont(est === "classico" ? SF.TimesRoman : SF.Helvetica), fb = await doc.embedFont(est === "classico" ? SF.TimesRomanBold : SF.HelveticaBold), fi = await doc.embedFont(est === "classico" ? SF.TimesRomanItalic : SF.HelveticaOblique);
-  const cor = (h: string) => PDF.rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
+  const f = await doc.embedFont(CL ? SF.TimesRoman : SF.Helvetica), fb = await doc.embedFont(CL ? SF.TimesRomanBold : SF.HelveticaBold), fi = await doc.embedFont(CL ? SF.TimesRomanItalic : SF.HelveticaOblique);
+  const mm = 2.8346, W = 595.28, H = 841.89, M = 20 * mm, DIR = W - M, COL = DIR - M, TOPO = H - 17 * mm, BASE = 17 * mm, PE = BASE + (CL ? 40 : 34);
+  const rgbH = (h: string) => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
+  const cor = (h: string) => { const [r, g, b] = rgbH(h); return PDF.rgb(r, g, b); };
   const hex = /^#[0-9a-f]{6}$/i.test(d.cor || "") ? d.cor! : "#2E2A26";
-  const lum = (0.299 * parseInt(hex.slice(1, 3), 16) + 0.587 * parseInt(hex.slice(3, 5), 16) + 0.114 * parseInt(hex.slice(5, 7), 16)) / 255;
-  const INK = cor("#2E2A26"), MUT = cor("#6B645C"), LIN = cor("#E6E1DA"), AC = cor(hex), ACT = lum > 0.62 ? INK : AC, FUNDO = cor("#F7F5F2"), BR = cor("#FFFFFF"), NAFAIXA = lum > 0.62 ? INK : BR;
-  const K = est === "classico" ? 1.06 : 1; // a Times é mais estreita: sobe um pouco o corpo
+  const lin = (v: number) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)), [r0, g0, b0] = rgbH(hex), lumi = 0.2126 * lin(r0) + 0.7152 * lin(g0) + 0.0722 * lin(b0);
+  const PRETO = cor("#000000"), ESC = cor("#333333"), FIO = cor("#767676"), BR = cor("#FFFFFF"), AC = cor(hex), SOBRE = lumi > 0.18 ? PRETO : BR, NOME = lumi <= 0.183 ? AC : PRETO, MOLD = cor("#EFEDE9");
   const emb = async (im?: ImgPdf | null) => { if (!im?.bytes?.length) return null; try { return /png/i.test(im.tipo) ? await doc.embedPng(im.bytes) : await doc.embedJpg(im.bytes); } catch { return null; } };
-  const cabe = (im: any, lw: number, lh: number) => { const e = Math.min(lw / im.width, lh / im.height, 1.5); return { w: im.width * e, h: im.height * e }; };
+  const cabe = (im: any, lw: number, lh: number) => { const e = Math.min(lw / im.width, lh / im.height); return { w: im.width * e, h: im.height * e }; };
   const logo = await emb(d.logo), fotos: any[] = []; for (const ft of d.fotos || []) fotos.push(await emb(ft));
-  const W = 595.28, H = 841.89, M = 48, DIR = W - M, PE = M + 26;
-  let pg = doc.addPage([W, H]), y = H - M;
-  const txt = (s: string, x: number, yy: number, tam: number, fonte = f, c = INK) => pg.drawText(paraPdf(s), { x, y: yy, size: tam * K, font: fonte, color: c });
-  const larg = (s: string, tam: number, fonte = f) => fonte.widthOfTextAtSize(paraPdf(s), tam * K);
-  const dir = (s: string, x: number, yy: number, tam: number, fonte = f, c = INK) => txt(s, x - larg(s, tam, fonte), yy, tam, fonte, c);
-  const meio = (s: string, yy: number, tam: number, fonte = f, c = INK) => txt(s, (W - larg(s, tam, fonte)) / 2, yy, tam, fonte, c);
-  const quebra = (s: string, lw: number, tam: number, fonte = f): string[] => {
-    const out: string[] = []; let lin = "";
-    for (const w of paraPdf(s).split(" ")) { const t = lin ? lin + " " + w : w; if (fonte.widthOfTextAtSize(t, tam * K) > lw && lin) { out.push(lin); lin = w; } else lin = t; }
-    if (lin) out.push(lin); return out.length ? out : [""];
+  let pg: any = null, y = 0;
+  const lw = (s: string, tam: number, fonte = f, tr = 0) => { const t = paraPdf(s); return fonte.widthOfTextAtSize(t, tam) + tr * tam * Math.max(0, t.length - 1); };
+  const txt = (s: string, x: number, yy: number, tam: number, fonte = f, c = PRETO, tr = 0) => {
+    const t = paraPdf(s); if (!tr) { pg.drawText(t, { x, y: yy, size: tam, font: fonte, color: c }); return; }
+    let cx = x; for (const ch of t) { pg.drawText(ch, { x: cx, y: yy, size: tam, font: fonte, color: c }); cx += fonte.widthOfTextAtSize(ch, tam) + tr * tam; }
   };
-  const regua = (yy: number, c = LIN, esp = 1, x0 = M, x1 = DIR) => pg.drawLine({ start: { x: x0, y: yy }, end: { x: x1, y: yy }, thickness: esp, color: c });
-  const cabe1 = (alt: number) => { if (y - alt < PE) { pg = doc.addPage([W, H]); y = H - M - 6; return true; } return false; };
-  const paragrafo = (s: string, tam = 10.5, fonte = f, c = INK, x = M, lw = DIR - M) => { for (const l of quebra(s, lw, tam, fonte)) { cabe1(16); txt(l, x, y, tam, fonte, c); y -= 15; } };
-  const titulo = (s: string) => { cabe1(60); if (est === "marcante") pg.drawRectangle({ x: M, y: y - 3, width: 3, height: 13, color: AC }); txt(s, est === "marcante" ? M + 10 : M, y, 12, fb, est === "classico" ? INK : INK); y -= est === "classico" ? 8 : 20; if (est === "classico") { regua(y, LIN, 0.8); y -= 16; } };
-  const topo = d.vendedor.empresa || d.vendedor.nome, tit = d.titulo || "Proposta comercial", num = `Nº ${d.numero}${d.rev && d.rev > 1 ? " (revisão " + d.rev + ")" : ""}  |  ${d.data}`;
-  const quem = [d.vendedor.empresa && logo ? d.vendedor.empresa : null, d.vendedor.empresa || logo ? d.vendedor.nome : null, d.vendedor.tel].filter(Boolean).join("  |  ");
+  const dir = (s: string, x: number, yy: number, tam: number, fonte = f, c = PRETO, tr = 0) => txt(s, x - lw(s, tam, fonte, tr), yy, tam, fonte, c, tr);
+  const meio = (s: string, yy: number, tam: number, fonte = f, c = PRETO, tr = 0) => txt(s, (W - lw(s, tam, fonte, tr)) / 2, yy, tam, fonte, c, tr);
+  const quebra = (s: string, larg: number, tam: number, fonte = f): string[] => {
+    const out: string[] = []; let l = "";
+    for (const w of paraPdf(s).split(" ")) { const t = l ? l + " " + w : w; if (fonte.widthOfTextAtSize(t, tam) > larg && l) { out.push(l); l = w; } else l = t; }
+    if (l) out.push(l); return out.length ? out : [""];
+  };
+  const corta = (s: string, larg: number, tam: number, fonte = f) => { let t = paraPdf(s); if (fonte.widthOfTextAtSize(t, tam) <= larg) return t; while (t.length > 3 && fonte.widthOfTextAtSize(t + "...", tam) > larg) t = t.slice(0, -1); return t.trimEnd() + "..."; };
+  const fio = (yy: number, c = FIO, esp = 0.75, x0 = M, x1 = DIR) => pg.drawLine({ start: { x: x0, y: yy }, end: { x: x1, y: yy }, thickness: esp, color: c });
+  const ret = (x: number, yy: number, w: number, h: number, c: any) => pg.drawRectangle({ x, y: yy, width: w, height: h, color: c });
+  const dupla = (yy: number) => { ret(M, yy, COL, 2.25, AC); fio(yy - 1.5 - 0.375, PRETO, 0.75); }; // faixa na cor, vão, fio preto
+  const topo = d.vendedor.empresa || d.vendedor.nome, tit = d.titulo || "Proposta comercial", rev = "Rev. " + String(d.rev || 1).padStart(2, "0");
+  const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"], dm = d.data.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  const extenso = dm ? `${+dm[1]} de ${MESES[+dm[2] - 1]} de ${dm[3]}` : d.data;
+  const CORPO = CL ? 12 : 11, ENTRE = CL ? 16.5 : 16, ROT = 9;
 
-  // ---- cabeçalho
-  if (est === "marcante") {
-    const hf = 104; pg.drawRectangle({ x: 0, y: H - hf, width: W, height: hf, color: AC });
-    if (logo) { const t = cabe(logo, 150, 50); pg.drawRectangle({ x: M - 8, y: H - hf / 2 - t.h / 2 - 8, width: t.w + 16, height: t.h + 16, color: BR }); pg.drawImage(logo, { x: M, y: H - hf / 2 - t.h / 2, width: t.w, height: t.h }); }
-    else txt(topo, M, H - hf / 2 - 7, 20, fb, NAFAIXA);
-    dir(tit, DIR, H - hf / 2 + 2, 18, fb, NAFAIXA); dir(num, DIR, H - hf / 2 - 16, 10, f, NAFAIXA);
-    y = H - hf - 20; if (quem) { txt(quem, M, y, 10, f, MUT); y -= 10; } y -= 12;
-  } else if (est === "classico") {
-    if (logo) { const t = cabe(logo, 180, 58); pg.drawImage(logo, { x: (W - t.w) / 2, y: y - t.h, width: t.w, height: t.h }); y -= t.h + 14; } else { meio(topo, y - 16, 20, fb, ACT); y -= 34; }
-    if (quem) { meio(quem, y, 10, f, MUT); y -= 14; }
-    regua(y, AC, 1.4); regua(y - 3, AC, 0.5); y -= 30;
-    meio(tit, y, 16, fb); y -= 16; meio(num, y, 10, f, MUT); y -= 28;
-  } else {
-    pg.drawRectangle({ x: 0, y: H - 7, width: W, height: 7, color: AC });
-    if (logo) { const t = cabe(logo, 170, 56); pg.drawImage(logo, { x: M, y: y - t.h + 2, width: t.w, height: t.h }); dir(tit, DIR, y - 16, 17, fb, ACT); dir(num, DIR, y - 33, 10, f, MUT); y -= Math.max(50, t.h + 8); if (quem) { txt(quem, M, y, 10, f, MUT); y -= 12; } }
-    else { txt(topo, M, y - 16, 17, fb, ACT); if (quem) txt(quem, M, y - 33, 10, f, MUT); dir(tit, DIR, y - 16, 17, fb); dir(num, DIR, y - 33, 10, f, MUT); y -= 50; }
-    regua(y, AC, 1.5); y -= 26;
-  }
+  // ---- página nova: a primeira leva o cabeçalho inteiro; as outras, um cabeçalho curto
+  const nova = (primeira = false) => {
+    pg = doc.addPage([W, H]); y = TOPO;
+    if (LI) {
+      ret(M, y - 2 * mm, 20 * mm, 2 * mm, AC); y -= 2 * mm + 14;
+      if (primeira) {
+        const hl = 17 * mm;
+        if (logo) { const t = cabe(logo, 53 * mm, hl); pg.drawImage(logo, { x: M, y: y - hl + (hl - t.h) / 2, width: t.w, height: t.h }); } else quebra(topo, COL * 0.52, 18, fb).slice(0, 2).forEach((l, k) => txt(l, M, y - 20 - k * 21, 18, fb));
+        dir(tit, DIR, y - 20, 22, f); dir(`Nº ${d.numero} · ${rev} · ${d.data}`, DIR, y - 39, 11, f, ESC);
+        y -= hl + 16; fio(y); y -= 22;
+      } else { txt(corta(topo, COL * 0.5, 11, fb), M, y - 10, 11, fb); dir(`${tit} Nº ${d.numero} · ${rev}`, DIR, y - 10, 9.5, f, ESC); y -= 24; fio(y); y -= 22; }
+    } else if (CL) {
+      dupla(y - 2.25); y -= 22;
+      if (primeira) {
+        if (logo) { const hl = 17 * mm, t = cabe(logo, 53 * mm, hl); pg.drawImage(logo, { x: (W - t.w) / 2, y: y - t.h, width: t.w, height: t.h }); y -= t.h + 22; }
+        else { for (const l of quebra(topo, COL, 24, fb).slice(0, 2)) { meio(l, y - 20, 24, fb, NOME); y -= 28; } y -= 10; }
+        meio(tit.toUpperCase(), y - 6, 20, fb, PRETO, 0.06); y -= 24; meio(`Nº ${d.numero} · Revisão ${String(d.rev || 1).padStart(2, "0")} · ${extenso}`, y - 4, 12, f); y -= 18; fio(y, PRETO); y -= 24;
+      } else { meio(corta(topo, COL, 14, fb), y - 8, 14, fb, NOME); y -= 22; meio(`${tit} nº ${d.numero} · Revisão ${String(d.rev || 1).padStart(2, "0")}`, y - 4, 11, f); y -= 14; fio(y, PRETO); y -= 24; }
+    } else {
+      const hf = (primeira ? 33 : 13) * mm, px = 6 * mm; ret(M, y - hf, COL, hf, AC);
+      if (primeira) {
+        if (logo) { const bw = 58 * mm, bh = 22 * mm, t = cabe(logo, 53 * mm, 17 * mm); ret(M + px, y - hf / 2 - bh / 2, bw, bh, BR); pg.drawImage(logo, { x: M + px + (bw - t.w) / 2, y: y - hf / 2 - t.h / 2, width: t.w, height: t.h }); }
+        else { const ls = quebra(topo, COL * 0.5, 22, fb).slice(0, 2); ls.forEach((l, k) => txt(l, M + px, y - hf / 2 - 7 + (ls.length - 1) * 13 - k * 26, 22, fb, SOBRE)); }
+        dir(tit, DIR - px, y - hf / 2 + 2, 24, fb, SOBRE); dir(`Nº ${d.numero} · ${rev} · ${d.data}`, DIR - px, y - hf / 2 - 17, 11, fb, SOBRE);
+      } else { txt(corta(topo, COL * 0.45, 12, fb), M + px, y - hf / 2 - 4, 12, fb, SOBRE); dir(`${tit} Nº ${d.numero} · ${rev}`, DIR - px, y - hf / 2 - 3.5, 9.5, fb, SOBRE); }
+      y -= hf + 22;
+    }
+  };
+  const cabe1 = (alt: number, aoQuebrar?: () => void) => { if (y - alt < PE) { nova(); if (aoQuebrar) aoQuebrar(); return true; } return false; };
+  const paragrafo = (s: string, x = M, larg = COL, tam = CORPO, fonte = f, c = PRETO) => { for (const l of quebra(s, larg, tam, fonte)) { cabe1(ENTRE); txt(l, x, y - tam * 0.8, tam, fonte, c); y -= ENTRE; } };
+  /** Título de seção, no jeito de cada modelo. Reserva `segue` de altura para não ficar órfão no fim da página. */
+  const secao = (s: string, segue = 40) => {
+    cabe1(segue + 34);
+    if (LI) { fio(y); y -= 18; txt(s.toUpperCase(), M, y - 7, ROT, f, ESC, 0.1); y -= 20; }
+    else if (CL) { y -= 4; txt(s.toUpperCase(), M, y - 9, 12, fb, PRETO, 0.08); y -= 15; dupla(y - 2.25); y -= 16; }
+    else { fio(y); y -= 17; txt(s, M, y - 9, 12, fb); y -= 22; }
+  };
+  nova(true);
 
   // ---- cliente
-  txt("Para", M, y, 9.5, f, MUT); y -= 17;
-  txt(d.cliente.emp, M, y, 13.5, fb); y -= 15;
-  for (const l of [d.cliente.cont ? "Aos cuidados de " + d.cliente.cont : null, d.cliente.ender].filter(Boolean) as string[]) for (const q of quebra(l, DIR - M, 10.5)) { txt(q, M, y, 10.5, f, MUT); y -= 14; }
-  y -= 10;
+  txt("CLIENTE", M, y - 7, ROT, CL || MA ? fb : f, CL || MA ? PRETO : ESC, 0.1); y -= 17;
+  for (const l of quebra(d.cliente.emp, COL, MA ? 18 : 16, fb).slice(0, 2)) { txt(l, M, y - (MA ? 14 : 12.5), MA ? 18 : 16, fb); y -= MA ? 23 : 21; }
+  y -= 1;
+  for (const l of [d.cliente.cont ? "Aos cuidados de " + d.cliente.cont : null, d.cliente.ender ? "Obra: " + d.cliente.ender : null].filter(Boolean) as string[]) for (const q of quebra(l, COL, CORPO)) { txt(q, M, y - CORPO * 0.8, CORPO); y -= CORPO + 4; }
+  y -= 14;
 
-  // ---- abertura: poucas linhas escritas para este cliente
-  if (d.abertura) { paragrafo(d.abertura.slice(0, 600), 10.5, f, INK); y -= 10; }
+  // ---- abertura
+  if (d.abertura) { paragrafo(d.abertura.slice(0, 600)); y -= 16; }
 
-  // ---- itens: vitrine (poucos itens com foto) ou tabela
-  const comFoto = fotos.filter(Boolean).length, vitrine = comFoto > 0 && d.itens.length <= 4;
+  // ---- itens
+  const comFoto = fotos.some(Boolean), vitrine = comFoto && d.itens.length <= 4;
+  const conta = (i: ItemProp) => `${qtdBr(i.qtd)} ${i.un} × ${reais2(i.preco || 0)}`, totI = (i: ItemProp) => reais2((i.preco || 0) * i.qtd);
+  const foto = (ft: any, x: number, yTopo: number, lado: number) => { ret(x, yTopo - lado, lado, lado, MOLD); const t = cabe(ft, lado, lado); pg.drawImage(ft, { x: x + (lado - t.w) / 2, y: yTopo - lado + (lado - t.h) / 2, width: t.w, height: t.h }); };
   if (vitrine) {
-    const FT = 86;
+    const FT = (LI ? 28 : CL ? 24 : 37) * mm, RESP = 6 * mm, PAD = LI ? 12 : CL ? 9 : 7, TN = LI ? 12 : CL ? 13 : 14, TT = LI ? 14 : CL ? 13 : 16;
+    if (CL) secao("Itens", FT + 30); else { fio(y); }
     for (let n = 0; n < d.itens.length; n++) {
-      const i = d.itens[n], ft = fotos[n] || null, xD = M + FT + 16, ls = quebra(i.desc, DIR - xD - 110, 12, fb), alt = Math.max(FT, ls.length * 16 + 30) + 14;
-      cabe1(alt + 10);
-      if (ft) { const t = cabe(ft, FT, FT); pg.drawImage(ft, { x: M + (FT - t.w) / 2, y: y - FT + 10 + (FT - t.h) / 2, width: t.w, height: t.h }); } else pg.drawRectangle({ x: M, y: y - FT + 10, width: FT, height: FT, color: FUNDO });
-      ls.forEach((l, k) => txt(l, xD, y - k * 16, 12, fb));
-      txt(`${qtdBr(i.qtd)} ${i.un}  x  ${reais2(i.preco || 0)}`, xD, y - ls.length * 16 - 4, 10.5, f, MUT);
-      dir(reais2((i.preco || 0) * i.qtd), DIR, y, 13, fb);
-      y -= alt; regua(y + 12); 
+      const i = d.itens[n], ft = fotos[n] || null, xT = M + FT + RESP, ls = quebra(i.desc, DIR - xT, TN, fb), alt = Math.max(FT, ls.length * 16 + 16 + TT + 8) + PAD * 2;
+      cabe1(alt + 4);
+      const y0 = y - PAD; if (ft) foto(ft, M, y0, FT);
+      ls.forEach((l, k) => txt(l, xT, y0 - TN * 0.82 - k * 16, TN, fb));
+      txt(conta(i), xT, y0 - ls.length * 16 - CORPO * 0.9 - 1, CORPO, f, LI ? ESC : PRETO);
+      dir(totI(i), DIR, y0 - (alt - PAD * 2) + 2, TT, fb);
+      y -= alt; fio(y, CL ? PRETO : FIO);
     }
-    y -= 4;
+    y -= 14;
+  } else if (CL) {
+    // tabela de quatro colunas
+    const MIN = 12 * mm, xI = M + (comFoto ? MIN + 4 * mm : 0), cQ = M + (82 + 25) * mm, cP = cQ + 31 * mm, largI = M + 82 * mm - xI - 6;
+    const cabT = () => { txt("ITEM", M, y - 7, 9, fb, PRETO, 0.1); dir("QTD.", cQ, y - 7, 9, fb, PRETO, 0.1); dir("PREÇO UNIT.", cP, y - 7, 9, fb, PRETO, 0.1); dir("TOTAL", DIR, y - 7, 9, fb, PRETO, 0.1); y -= 14; fio(y, PRETO); };
+    secao(d.itens.length > 1 ? "Itens" : "Item", 70); y += 6; cabT();
+    for (let n = 0; n < d.itens.length; n++) {
+      const i = d.itens[n], ft = fotos[n] || null, ls = quebra(i.desc, largI, 12, fb), alt = Math.max(ls.length * 15, ft ? MIN : 0) + 14;
+      cabe1(alt + 2, cabT);
+      const y0 = y - 7; if (ft) foto(ft, M, y0, MIN);
+      ls.forEach((l, k) => txt(l, xI, y0 - 9.5 - k * 15, 12, fb));
+      dir(`${qtdBr(i.qtd)} ${i.un}`, cQ, y0 - 9.5, 12); dir(reais2(i.preco || 0), cP, y0 - 9.5, 12); dir(totI(i), DIR, y0 - 9.5, 12, fb);
+      y -= alt; fio(y, n === d.itens.length - 1 ? PRETO : FIO);
+    }
+    y -= 14;
   } else {
-    const FT = 46, cQ = 318, cP = 446, xD = M + 8 + (comFoto ? FT + 10 : 0), lw = cQ - 44 - xD;
-    const cab = () => {
-      if (est === "marcante") pg.drawRectangle({ x: M, y: y - 8, width: DIR - M, height: 24, color: AC });
-      else if (est === "classico") { regua(y + 15, INK, 0.8); regua(y - 8, INK, 0.8); }
-      else pg.drawRectangle({ x: M, y: y - 8, width: DIR - M, height: 24, color: FUNDO });
-      const c = est === "marcante" ? NAFAIXA : MUT;
-      txt("Item", xD, y, 9.5, fb, c); dir("Qtd.", cQ, y, 9.5, fb, c); txt("Un.", cQ + 10, y, 9.5, fb, c); dir("Preço unit.", cP, y, 9.5, fb, c); dir("Total", DIR - 8, y, 9.5, fb, c); y -= 26;
+    // lista: nome na largura toda, conta e total na linha de baixo
+    const MIN = 12 * mm, PAD = 6, px = MA ? 6 : 0, xT = M + px + (comFoto ? MIN + 4 * mm : 0), rot = d.itens.length > 1 ? "ITENS" : "ITEM";
+    const cabL = () => {
+      if (MA) { const h = 8.5 * mm; ret(M, y - h, COL, h, AC); txt(rot, M + px + 2, y - h / 2 - 3.2, ROT, fb, SOBRE, 0.1); dir("TOTAL", DIR - px - 2, y - h / 2 - 3.2, ROT, fb, SOBRE, 0.1); y -= h; }
+      else { fio(y); y -= 16; txt(rot, M, y - 7, ROT, f, ESC, 0.1); dir("TOTAL", DIR, y - 7, ROT, f, ESC, 0.1); y -= 15; fio(y); }
     };
-    cabe1(80); cab();
+    cabe1(90); cabL();
     for (let n = 0; n < d.itens.length; n++) {
-      const i = d.itens[n], ft = fotos[n] || null, ls = quebra(i.desc, lw, 10.5), alt = Math.max(ls.length * 14 + 10, ft ? FT + 8 : 0);
-      if (cabe1(alt + 6)) cab();
-      if (ft) { const t = cabe(ft, FT, FT); pg.drawImage(ft, { x: M + 8 + (FT - t.w) / 2, y: y + 9 - FT + (FT - t.h) / 2, width: t.w, height: t.h }); }
-      ls.forEach((l, k) => txt(l, xD, y - k * 14, 10.5));
-      dir(qtdBr(i.qtd), cQ, y, 10.5); txt(i.un, cQ + 10, y, 10.5, f, MUT); dir(reais2(i.preco || 0), cP, y, 10.5); dir(reais2((i.preco || 0) * i.qtd), DIR - 8, y, 10.5, fb);
-      y -= alt - 4; regua(y + 6); y -= 12;
+      const i = d.itens[n], ft = fotos[n] || null, ls = quebra(i.desc, DIR - px - xT, 12, fb), alt = Math.max(ls.length * 16 + 15, ft ? MIN : 0) + PAD * 2;
+      cabe1(alt + 2, cabL);
+      const y0 = y - PAD; if (ft) foto(ft, M + px, y0, MIN);
+      ls.forEach((l, k) => txt(l, xT, y0 - 10 - k * 16, 12, fb));
+      const yb = y0 - ls.length * 16 - 10; txt(conta(i), xT, yb, 11, f, LI ? ESC : PRETO); dir(totI(i), DIR - px, yb, 12, fb);
+      y -= alt; fio(y);
     }
+    y -= 14;
   }
 
   // ---- subtotal, desconto, frete e total
-  const sub = totalProp(d.itens), vd = valorDesc(d.itens, d.desconto), fr = d.frete && d.frete > 0 ? d.frete : 0, tot = reais2(totalGeral(d)), lt = Math.max(210, larg(tot, 15, fb) + 100);
-  cabe1(110); y -= 4;
-  if (vd || fr) {
-    const linha = (r: string, v: string) => { txt(r, DIR - lt + 14, y, 10.5, f, MUT); dir(v, DIR - 12, y, 10.5); y -= 16; };
-    linha("Subtotal", reais2(sub)); if (vd) linha(`Desconto${d.desconto!.tipo === "pct" ? " (" + qtdBr(d.desconto!.v) + "%)" : ""}`, "- " + reais2(vd)); if (fr) linha("Frete", reais2(fr)); y -= 16;
+  const sub = totalProp(d.itens), vd = valorDesc(d.itens, d.desconto), fr = d.frete && d.frete > 0 ? d.frete : 0, total = reais2(totalGeral(d));
+  const extras: [string, string][] = []; if (vd || fr) { extras.push(["Subtotal", reais2(sub)]); if (vd) extras.push([`Desconto${d.desconto!.tipo === "pct" ? " (" + qtdBr(d.desconto!.v) + "%)" : ""}`, "- " + reais2(vd)]); if (fr) extras.push(["Frete", reais2(fr)]); }
+  if (MA) {
+    const h = (extras.length ? 31 : 20) * mm, px = 6 * mm; cabe1(h); ret(M, y - h, COL, h, AC);
+    extras.forEach(([r, v], k) => { const yy = y - h / 2 + (extras.length - 1) * 7 - k * 14 - 4; txt(r, M + px, yy, 11, f, SOBRE); txt(v, M + px + 86, yy, 11, fb, SOBRE); });
+    dir("TOTAL", DIR - px, y - h / 2 + 15, ROT, fb, SOBRE, 0.1); dir(total, DIR - px, y - h / 2 - 12, 30, fb, SOBRE); y -= h + 26;
+  } else if (CL) {
+    cabe1(extras.length * 19 + 62); const xr = M + COL * 0.47;
+    for (const [r, v] of extras) { txt(r, xr, y - 10, 12); dir(v, DIR, y - 10, 12); y -= 19; }
+    y -= 4; dupla(y - 2.25); y -= 14; txt("TOTAL", M, y - 21, 14, fb, PRETO, 0.08); dir(total, DIR, y - 24, 28, fb); y -= 36; fio(y, PRETO); y -= 22;
+  } else {
+    cabe1(extras.length * 19 + 62);
+    for (const [r, v] of extras) { txt(r, M, y - 10, 12); dir(v, DIR, y - 10, 12); y -= 19; }
+    if (extras.length) { y -= 8; fio(y); } y -= 14;
+    ret(M, y - 2 * mm, 20 * mm, 2 * mm, AC); y -= 2 * mm + 8; txt("Total", M, y - 16, 14, fb); dir(total, DIR, y - 25, 32, fb); y -= 44;
   }
-  pg.drawRectangle({ x: DIR - lt, y: y - 14, width: lt, height: 36, color: est === "marcante" ? AC : FUNDO });
-  if (est === "limpo") pg.drawRectangle({ x: DIR - lt, y: y - 14, width: 3, height: 36, color: AC });
-  txt("Total", DIR - lt + 14, y, 11, f, est === "marcante" ? NAFAIXA : MUT); dir(tot, DIR - 12, y - 2, 15, fb, est === "marcante" ? NAFAIXA : INK); y -= 50;
 
-  // ---- condições e termos
+  // ---- condições
   const conds: [string, string][] = [];
   if (d.pagamento) conds.push(["Pagamento", d.pagamento]);
   if (d.entrega) conds.push(["Entrega", d.entrega]);
-  conds.push(["Validade", `Esta proposta vale por ${d.validade || 10} dias a partir de ${d.data}.`]);
+  conds.push(["Validade", `${d.validade || 10} dias, a partir de ${d.data}`]);
   if (d.obs) conds.push(["Observações", d.obs]);
-  titulo("Condições");
-  for (const [r, v] of conds) { const ls = quebra(v, DIR - M - 96, 10.5); cabe1(ls.length * 14 + 8); txt(r, M, y, 10.5, f, MUT); ls.forEach((l, k) => txt(l, M + 96, y - k * 14, 10.5)); y -= ls.length * 14 + 6; }
-  for (const t of (d.termos || []).slice(0, 8)) { const ls = quebra(t, DIR - M - 14, 10); cabe1(ls.length * 13 + 6); txt("-", M, y, 10, f, MUT); ls.forEach((l, k) => txt(l, M + 12, y - k * 13, 10, f, MUT)); y -= ls.length * 13 + 4; }
+  secao(CL ? "Condições comerciais" : "Condições", 30);
+  conds.forEach(([r, v], k) => {
+    const ls = quebra(v, COL - 96, CORPO, CL ? f : fb), alt = ls.length * ENTRE + (CL ? 9 : 5);
+    cabe1(alt);
+    txt(r, M, y - CORPO * 0.8, CORPO, CL ? fb : f, CL ? PRETO : ESC); ls.forEach((l, j) => txt(l, M + 96, y - CORPO * 0.8 - j * ENTRE, CORPO, CL ? f : fb));
+    y -= alt; if (CL) { fio(y + 3, FIO); }
+  });
+  y -= CL ? 10 : 16;
+  const termos = (d.termos || []).filter(Boolean).slice(0, 8);
+  if (termos.length) {
+    secao("Condições gerais", 30);
+    termos.forEach((t, k) => { const ls = quebra(t, COL - 20, CORPO); cabe1(ls.length * ENTRE + 4); txt(`${k + 1}.`, M, y - CORPO * 0.8, CORPO, CL || MA ? fb : f); ls.forEach((l, j) => txt(l, M + 20, y - CORPO * 0.8 - j * ENTRE, CORPO)); y -= ls.length * ENTRE + (CL ? 2 : 4); });
+    y -= 16;
+  }
 
   // ---- sobre a empresa
-  if (d.sobre) { y -= 14; titulo("Sobre " + (d.vendedor.empresa ? "a " + d.vendedor.empresa : "nós")); paragrafo(d.sobre.slice(0, 700), 10.5, f, INK); }
+  if (d.sobre) { secao("Sobre " + (d.vendedor.empresa ? "a " + d.vendedor.empresa : "nós"), 50); paragrafo(d.sobre.slice(0, 700)); y -= 18; }
 
   // ---- aceite
   if (d.aceite) {
-    y -= 22; cabe1(96); titulo("Aceite"); txt("De acordo com as condições desta proposta.", M, y, 10.5, fi, MUT); y -= 46;
-    regua(y, INK, 0.8, M, M + 250); regua(y, INK, 0.8, DIR - 150, DIR);
-    txt(d.cliente.cont ? `${d.cliente.cont}, ${d.cliente.emp}` : d.cliente.emp, M, y - 13, 9.5, f, MUT); txt("Data", DIR - 150, y - 13, 9.5, f, MUT); y -= 30;
+    if (CL) {
+      const pad = 6 * mm, frase = `Declaro estar de acordo com os itens e as condições da proposta nº ${d.numero}, revisão ${String(d.rev || 1).padStart(2, "0")}, no valor total de ${total}.`, ls = quebra(frase, COL - pad * 2, 12), h = pad * 2 + 22 + ls.length * 16.5 + 44 + 16 + 40;
+      cabe1(h + 6); const y0 = y; pg.drawRectangle({ x: M, y: y0 - h, width: COL, height: h, borderColor: PRETO, borderWidth: 1.5 });
+      y = y0 - pad; meio("ACEITE DA PROPOSTA", y - 11, 13, fb, PRETO, 0.08); y -= 26;
+      ls.forEach((l) => { txt(l, M + pad, y - 9.5, 12); y -= 16.5; });
+      y -= 34; fio(y, PRETO, 0.75, M + pad, DIR - pad); txt(`Assinatura e carimbo · ${corta(d.cliente.emp, COL * 0.6, 12)}`, M + pad, y - 14, 12); y -= 50;
+      const x2 = M + pad + COL * 0.42, x3 = M + pad + COL * 0.72;
+      fio(y, PRETO, 0.75, M + pad, x2 - 14); fio(y, PRETO, 0.75, x2, x3 - 14); fio(y, PRETO, 0.75, x3, DIR - pad);
+      txt("Nome", M + pad, y - 14, 12); txt("Cargo", x2, y - 14, 12); txt("Data", x3, y - 14, 12); y = y0 - h - 16;
+    } else {
+      secao("Aceite", 80); txt("De acordo com esta proposta.", M, y - 9, 11); y -= 58;
+      const esp = MA ? 1.5 : 0.75, x2 = M + COL * 0.72; fio(y, PRETO, esp, M, x2 - 24); fio(y, PRETO, esp, x2, DIR);
+      txt(corta(d.cliente.emp, x2 - 24 - M, 11), M, y - 15, 11); txt("Data", x2, y - 15, 11); y -= 30;
+    }
   }
 
-  // ---- rodapé em todas as páginas
-  const pgs = doc.getPages(), rod = quebra(d.rodape ? `${topo}  |  ${d.rodape}` : `${topo}${d.vendedor.tel ? "  |  " + d.vendedor.tel : ""}`, DIR - M - 150, 9)[0];
-  pgs.forEach((q: any, k: number) => { pg = q; regua(M - 6); txt(rod, M, M - 22, 9, f, MUT); dir(`Proposta nº ${d.numero}${pgs.length > 1 ? `  |  página ${k + 1} de ${pgs.length}` : ""}`, DIR, M - 22, 9, f, MUT); });
-  doc.setTitle(paraPdf(`Proposta ${d.numero} - ${d.cliente.emp}`)); doc.setAuthor(paraPdf(topo));
+  // ---- rodapé em todas as páginas: duas linhas
+  const pgs = doc.getPages(), l1 = [topo, d.rodape].filter(Boolean).join(" · "), l2 = [d.vendedor.empresa ? d.vendedor.nome : null, d.vendedor.tel].filter(Boolean).join(" · "), curto = /^or[cç]amento$/i.test(tit) ? "Orçamento" : "Proposta";
+  pgs.forEach((q: any, k: number) => {
+    pg = q; const pag = `Página ${k + 1} de ${pgs.length}`;
+    if (CL) { fio(BASE + 30, PRETO); meio(corta([l1, l2].filter(Boolean).join(" · "), COL, 10), BASE + 15, 10); meio(`${curto} nº ${d.numero} · ${pag}`, BASE + 2, 10); }
+    else { fio(BASE + 28); const lg = COL - 120; if (MA) { const a = corta(topo, lg * 0.5, 9, fb); txt(a, M, BASE + 14, 9, fb, ESC); if (d.rodape) txt(corta(" · " + d.rodape, lg - lw(a, 9, fb), 9), M + lw(a, 9, fb), BASE + 14, 9, f, ESC); } else txt(corta(l1, lg, 9), M, BASE + 14, 9, f, ESC); if (l2) txt(corta(l2, lg, 9), M, BASE + 2, 9, f, ESC); dir(`${curto} ${d.numero}`, DIR, BASE + 14, 9, f, ESC); dir(pag, DIR, BASE + 2, 9, f, ESC); }
+  });
+  doc.setTitle(paraPdf(`${curto} ${d.numero} - ${d.cliente.emp}`)); doc.setAuthor(paraPdf(topo));
   return await doc.save();
 }
