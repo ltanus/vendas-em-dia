@@ -11,7 +11,7 @@ import * as L from "./logica.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const DOMINIO = "@vendasemdia.app";
-const SITE = env("BABA_SITE") || "https://babadevendas.com.br/painel/";
+const SITE = env("BABA_SITE") || "https://ltanus.github.io/vendas-em-dia/painel/";
 const VERSAO = env("WHATSAPP_API_VERSION") || "v25.0";
 const MODELO_MANHA = env("WHATSAPP_TEMPLATE_MANHA") || "resumo_do_dia";
 const MODELO_IA = env("BABA_MODELO") || "claude-sonnet-5-5"; // qualidade primeiro; para baratear depois, trocar pelo segredo BABA_MODELO
@@ -1378,11 +1378,40 @@ const OFERTA_OBRAS = (tem: boolean) => tem
   ? "Uma novidade: eu acompanho as *obras registradas em bases públicas oficiais* (prefeitura e Receita Federal) na sua região. Quando sair obra nova de porte, eu te mostro as maiores, com endereço, tamanho, responsável quando houver e a época provável de compra de acabamento.\n\nQuer receber? Responda *sim* ou *não*."
   : "Uma novidade: eu acompanho as *obras registradas em bases públicas oficiais*. Ainda não tenho a base das suas cidades, mas ela está chegando.\n\nQuer que eu te avise das obras novas da sua região assim que eu tiver? Responda *sim* ou *não*.";
 /** De manhã, em dia de trabalho: pergunta as cidades a quem não informou, oferece os dados de obras uma vez, e só manda a lista para quem disse sim. */
+// ---------- dicas: uma função por vez, ligada ao dia dele, no máximo duas por semana, cada uma só uma vez
+const DICAS_GERAIS: [string, string][] = [
+  ["treino", "uma coisa que pouca gente sabe: dá para *treinar* comigo. Diga _quero treinar_ e eu faço o papel do comprador, com as desculpas de sempre. No fim eu digo o que foi bem e o que melhorar."],
+  ["objecao", "quando um cliente disser que *está caro*, que *já tem fornecedor* ou pedir para *mandar por e-mail*, me conta o que ele falou. Eu te sugiro três respostas na hora."],
+  ["relatorio", "antes de falar com um cliente, você pode me pedir o *relatório* dele: _relatório da_ e o nome. Eu resumo a situação, o que já aconteceu e o próximo passo."],
+  ["email", "eu também escrevo *e-mail* e mensagem de *LinkedIn*, não só WhatsApp. É só pedir: _escreve um e-mail de apresentação pra_ e o nome do cliente."],
+];
+/** Manda no máximo uma dica; devolve true se mandou. */
+async function mandaDica(p: any, nome: string, hoje: string): Promise<boolean> {
+  const dc = p.dicas || {}, vistas: string[] = dc.v || [], datas: string[] = (dc.d || []).filter((d: string) => L.difDias(hoje, d) < 7);
+  if (datas.length >= 2 || datas.some((d) => L.difDias(hoje, d) < 2)) return false;
+  const { data } = await db.from("obras").select("id,emp,acao,prox,ult,st").eq("dono", p.id).is("apagada_em", null).limit(1000);
+  const os = ((data as any[]) ?? []).filter((o) => o.emp && !["Perdido", "Sem interesse"].includes(o.st)), doDia = os.filter((o) => o.prox && o.prox <= hoje);
+  const tarefa = (k: string[]) => doDia.find((o) => k.includes(o.acao || "mensagem"));
+  const parado = os.filter((o) => o.st === "Cliente" && o.ult && L.difDias(hoje, o.ult) > 90).sort((a, b) => (a.ult < b.ult ? 1 : -1))[0] || os.filter((o) => o.ult && L.difDias(hoje, o.ult) > 90 && L.difDias(hoje, o.ult) < 720).sort((a, b) => (a.ult < b.ult ? 1 : -1))[0];
+  const cand: [string, string | null][] = [];
+  const tp = tarefa(["proposta"]), tl = tarefa(["ligar"]), tv = tarefa(["visita", "amostra"]);
+  if (tp) cand.push(["proposta", `hoje você tem proposta para enviar a *${tp.emp}*. Eu posso *montar o PDF* para você: me diga os itens e os preços, por texto ou áudio. Por exemplo: _monta uma proposta pra ${tp.emp}: 300 m² de porcelanato a 89,90 e 50 sacos de argamassa a 32_. Ela sai com a sua logomarca e as suas cores.`]);
+  if (tl) cand.push(["roteiro", `hoje tem ligação para *${tl.emp}*. Quer um *roteiro*? Diga _roteiro pra ligar pra ${tl.emp}_ e eu te mando a abertura, três perguntas e como fechar o próximo passo.`]);
+  if (tv) cand.push(["preparo", `hoje tem visita em *${tv.emp}*. Eu posso te *preparar*: diga _me prepara pra ${tv.emp}_ e eu pesquiso a empresa e te digo o que ela está fazendo e como abordar.`]);
+  if (parado) cand.push(["reconquista", `*${parado.emp}* não fala com você há ${L.difDias(hoje, parado.ult)} dias. Eu posso escrever a *mensagem de reconquista*: diga _escreve uma mensagem de reconquista pra ${parado.emp}_ e você só confere e envia.`]);
+  for (const [k, t] of DICAS_GERAIS) cand.push([k, t]);
+  if (!vistas.includes("proposta")) { const { count } = await db.from("eventos").select("id", { count: "exact", head: true }).eq("dono", p.id).eq("tipo", "proposta_pdf"); if (count) vistas.push("proposta"); }
+  const escolha = cand.find(([k]) => !vistas.includes(k));
+  if (!escolha) return false;
+  await db.from("perfis").update({ dicas: { v: [...new Set([...vistas, escolha[0]])], d: [...datas, hoje] } }).eq("id", p.id);
+  await envia(p.telefone, `${nome}, ${escolha[1]}`);
+  return true;
+}
 async function avisaObrasPublicas(agoraForcada?: string, so?: string) {
   const { data: fs } = await db.from("fontes_publicas").select("fonte,concluido_em").not("concluido_em", "is", null);
   const hoje = L.hojeSP(), agora = agoraForcada || L.horaSP(), [ah, am] = agora.split(":").map(Number);
   const quando = (k: string) => { const x = ((fs as any[]) ?? []).find((y) => y.fonte === k); return x ? L.hojeSP(new Date(x.concluido_em)) : null; };
-  let q = db.from("perfis").select("id,nome,telefone,telefone_chave,hora_manha,dias_trabalho,regiao,conversa,obras_pub_em,meses_compra,quer_obras,obras_perg_em,painel_avisado,ultima_msg_em,criado_em,quer_gastos,gastos_perg_em").not("telefone", "is", null);
+  let q = db.from("perfis").select("id,nome,telefone,telefone_chave,hora_manha,dias_trabalho,regiao,conversa,obras_pub_em,meses_compra,quer_obras,obras_perg_em,painel_avisado,ultima_msg_em,criado_em,quer_gastos,gastos_perg_em,dicas").not("telefone", "is", null);
   if (so) q = q.eq("telefone", so);
   const { data } = await q; let n = 0;
   for (const p of (data as any[]) ?? []) {
@@ -1414,6 +1443,7 @@ async function avisaObrasPublicas(agoraForcada?: string, so?: string) {
       await db.from("perfis").update({ gastos_perg_em: hoje, conversa: { ...c, aguarda: "quer_gastos" } }).eq("id", p.id);
       await envia(p.telefone, OFERTA_GASTOS); n++; continue;
     }
+    if (p.gastos_perg_em && p.gastos_perg_em < hoje && (await mandaDica(p, nome, hoje).catch((e) => { console.error("dica", e); return false; }))) { n++; continue; } // depois das três novidades: dicas do que eu faço
     if (!p.regiao) { // ainda não disse onde atende: pergunta uma vez
       if (p.obras_perg_em) continue;
       await db.from("perfis").update({ obras_perg_em: hoje, conversa: { ...c, aguarda: "cidades" } }).eq("id", p.id);
