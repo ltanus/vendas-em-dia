@@ -710,7 +710,7 @@ async function anotacao(p: Perfil, texto: string, hoje: string, midia?: Midia | 
     return envia(p.telefone, `Guardei em *${o.emp}*. ${QUANDO}`);
   }
   // cliente novo
-  if (!midia && !dadosIA && texto) {
+  if (!midia && texto) {
     const cv = p.conversa, tn0 = L.norm(texto).replace(/[.!]+$/g, "").trim(), pal = tn0.split(/\s+/).filter(Boolean);
     // uma ou duas palavras logo depois de cadastrar alguém: é correção de digitação do nome
     if (pal.length <= 2 && !/\d/.test(tn0) && cv.ultima && cv.criouEm && Date.now() - cv.criouEm < 4 * 60e3) {
