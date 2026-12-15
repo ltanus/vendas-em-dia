@@ -755,6 +755,16 @@ document.addEventListener("click",function(ev){
     if(!its.length||its.some(function(i){return !i.desc.trim()||!valorDigitado(i.qtd)||!valorDigitado(i.preco)})){$("#pdMsg").textContent=ERRO_PEDIDO.itens;return}
     P.itens=its;fazPedido();return}
 });
+document.addEventListener("click",function(ev){
+  var b=ev.target.closest("[data-rel]");if(!b||!sb||E.relOcupado)return;
+  var m=$("#relMsg"),qual={rel_semana:"da semana",rel_mes:"deste mês",rel_mes_passado:"do mês passado"}[b.getAttribute("data-rel")];
+  E.relOcupado=true;E.relMsg="Montando o relatório "+qual+"…";if(m)m.textContent=E.relMsg;
+  var fim=function(html){E.relOcupado=false;E.relMsg=html;var x=$("#relMsg");if(x)x.innerHTML=html};
+  chamaBaba({pedido:b.getAttribute("data-rel")}).then(function(r){
+    if(r&&r.ok&&r.url)fim('Relatório '+qual+' pronto. <a href="'+esc(r.url)+'" target="_blank" rel="noopener">Abrir o PDF</a>');
+    else fim(r&&r.erro==="vazio"?"Ainda não há movimento registrado nesse período para montar o relatório.":r&&r.erro==="entrar"?ERRO_PEDIDO.entrar:"Não consegui montar agora. Tente de novo daqui a pouco.");
+  },function(){fim("Sem conexão. Tente de novo.")});
+});
 function novaProposta(id,direto){
   var m=(E.usuario&&E.usuario.prop_dados)||{},P={id:id,tela:"proposta",pedido:"proposta",direto:direto,itens:[itemVazio()],validade:"10",empresa:m.empresa||"",cor:m.cor||"",rodape:m.rodape||"",aparencia:!m.pronto,logoVer:E.logoVer||null};
   if(m.logo&&!E.logoVer&&sb)sb.storage.from("midias").createSignedUrl(m.logo,3600).then(function(r){var u=r.data&&r.data.signedUrl;if(u){E.logoVer=u;if(E.pedir===P&&P.logo===undefined){P.logoVer=u;if(P.aparencia)desenhaFicha()}}},function(){});
@@ -1009,7 +1019,7 @@ document.addEventListener("click",function(ev){
   else{var idf=e.getAttribute("data-encerra-fixo");sb.from("custos_fixos").update({ate:hoje()}).eq("id",idf).then(function(){E.ocupado=false;(E.fixos||[]).forEach(function(f){if(f.id===idf)f.ate=hoje()});desenha()},function(){E.ocupado=false})}
 });
 function telaPrevisao(){
-  var cab='<div class="verbar">'+seg("fin",[["vendas","Vendas"],["gastos","Gastos"]],"Parte do financeiro")+'</div>';
+  var cab='<div class="verbar">'+seg("fin",[["vendas","Vendas"],["gastos","Gastos"]],"Parte do financeiro")+'<span class="so-edita" style="margin-left:auto;font-size:14.5px;color:var(--mut)">Relatório em PDF: <button type="button" class="lk" data-rel="rel_semana">semana</button><button type="button" class="lk" data-rel="rel_mes">este mês</button><button type="button" class="lk" data-rel="rel_mes_passado">mês passado</button></span></div><p class="msg" id="relMsg" role="status" style="margin:-6px 2px 10px;color:var(--mut)">'+(E.relMsg||"")+'</p>';
   return cab+(VER.fin==="gastos"?telaGastos():telaVendas());
 }
 function telaVendas(){

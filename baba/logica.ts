@@ -1004,3 +1004,76 @@ export async function pdfProposta(PDF: any, d: DadosProp): Promise<Uint8Array> {
   doc.setTitle(paraPdf(`${curto} ${d.numero} - ${d.cliente.emp}`)); doc.setAuthor(paraPdf(topo));
   return await doc.save();
 }
+
+// ---------- relatórios em PDF: a semana e o mês do vendedor, em uma coluna, para ler no celular
+export type NumRel = { rotulo: string; valor: string; antes?: string | null; sobe?: boolean | null };
+export type DadosRel = {
+  titulo: string; periodo: string; vendedor: { empresa: string | null; nome: string }; cor?: string | null;
+  destaque: { rotulo: string; texto: string }; sequencia?: number | null; numeros: NumRel[];
+  meta?: { vendido: number; meta: number } | null; barras?: { titulo: string; itens: { rot: string; v: number; txt: string }[] } | null;
+  fez?: { emp: string; texto: string }[]; ficou?: string[]; desafioAnt?: { texto: string; cumpriu: boolean; detalhe: string } | null; desafio?: string | null;
+  proxima?: { dia: string; itens: string[] }[]; quentes?: string[]; funil?: { etapa: string; n: number }[]; aberto?: number | null;
+  dinheiro?: { comissao: number | null; gastos: number; sobrou: number | null } | null; carteira?: string[]; prioridades?: string[]; conselho?: string | null;
+};
+export async function pdfRelatorio(PDF: any, d: DadosRel): Promise<Uint8Array> {
+  const doc = await PDF.PDFDocument.create(), f = await doc.embedFont(PDF.StandardFonts.Helvetica), fb = await doc.embedFont(PDF.StandardFonts.HelveticaBold);
+  const mm = 2.8346, W = 595.28, H = 841.89, M = 20 * mm, DIR = W - M, COL = DIR - M, BASE = 17 * mm, PE = BASE + 30;
+  const cor = (h: string) => PDF.rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
+  const hex = /^#[0-9a-f]{6}$/i.test(d.cor || "") ? d.cor! : "#C8542E";
+  const PRETO = cor("#000000"), ESC = cor("#333333"), FIO = cor("#767676"), AC = cor(hex), FUNDO = cor("#F5F3EF"), VERDE = cor("#2F7D55"), VERM = cor("#B83A3A");
+  let pg: any = null, y = 0;
+  const lw = (s: string, tam: number, fonte = f) => fonte.widthOfTextAtSize(paraPdf(s), tam);
+  const txt = (s: string, x: number, yy: number, tam: number, fonte = f, c = PRETO) => pg.drawText(paraPdf(s), { x, y: yy, size: tam, font: fonte, color: c });
+  const dir = (s: string, x: number, yy: number, tam: number, fonte = f, c = PRETO) => txt(s, x - lw(s, tam, fonte), yy, tam, fonte, c);
+  const quebra = (s: string, larg: number, tam: number, fonte = f): string[] => { const out: string[] = []; let l = ""; for (const w of paraPdf(s).split(" ")) { const t = l ? l + " " + w : w; if (fonte.widthOfTextAtSize(t, tam) > larg && l) { out.push(l); l = w; } else l = t; } if (l) out.push(l); return out.length ? out : [""]; };
+  const fio = (yy: number, x0 = M, x1 = DIR) => pg.drawLine({ start: { x: x0, y: yy }, end: { x: x1, y: yy }, thickness: 0.75, color: FIO });
+  const ret = (x: number, yy: number, w: number, h: number, c: any) => pg.drawRectangle({ x, y: yy, width: w, height: h, color: c });
+  const nova = () => { pg = doc.addPage([W, H]); y = H - 17 * mm; ret(M, y - 2 * mm, 20 * mm, 2 * mm, AC); y -= 2 * mm + 16; };
+  const cabe = (alt: number) => { if (y - alt < PE) nova(); };
+  const secao = (s: string, segue = 40) => { cabe(segue + 36); fio(y); y -= 18; pg.drawText(paraPdf(s.toUpperCase()), { x: M, y: y - 7, size: 9, font: f, color: ESC, characterSpacing: 0.9 }); y -= 22; };
+  const linhas = (s: string, tam = 11, fonte = f, c = PRETO, x = M, larg = COL, entre = 16) => { for (const l of quebra(s, larg, tam, fonte)) { cabe(entre); txt(l, x, y - tam * 0.8, tam, fonte, c); y -= entre; } };
+  const item = (s: string, forte?: string) => { const x = M + 12, ls = quebra((forte ? forte + ": " : "") + s, COL - 12, 11); cabe(ls.length * 16 + 4); ret(M, y - 8.5, 3.5, 3.5, AC); ls.forEach((l, k) => { if (k === 0 && forte && l.startsWith(paraPdf(forte))) { txt(paraPdf(forte), x, y - 9, 11, fb); txt(l.slice(paraPdf(forte).length), x + lw(forte, 11, fb), y - 9, 11); } else txt(l, x, y - 9 - k * 16, 11); }); y -= ls.length * 16 + 4; };
+  nova();
+  // cabeçalho
+  txt(d.titulo, M, y - 24, 30, fb); y -= 38; txt(d.periodo, M, y - 10, 12, f, ESC); dir([d.vendedor.nome, d.vendedor.empresa].filter(Boolean).join(" · "), DIR, y - 10, 11, f, ESC); y -= 26;
+  // destaque: a notícia da semana, antes dos números
+  { const ls = quebra(d.destaque.texto, COL - 36, 16, fb), h = 34 + ls.length * 21 + (d.sequencia && d.sequencia >= 2 ? 20 : 0) + 10;
+    ret(M, y - h, COL, h, FUNDO); ret(M, y - h, 4, h, AC);
+    pg.drawText(paraPdf(d.destaque.rotulo.toUpperCase()), { x: M + 18, y: y - 22, size: 9, font: fb, color: ESC, characterSpacing: 0.9 });
+    ls.forEach((l, k) => txt(l, M + 18, y - 44 - k * 21, 16, fb));
+    if (d.sequencia && d.sequencia >= 2) txt(`${d.sequencia} semanas seguidas na ativa`, M + 18, y - 44 - ls.length * 21 - 2, 11, f, ESC);
+    y -= h + 22; }
+  // números: duas colunas de blocos grandes
+  { const cw = (COL - 14) / 2, ch = 66;
+    d.numeros.forEach((n, i) => { if (i % 2 === 0) cabe(ch + 10); const x = M + (i % 2) * (cw + 14), y0 = y;
+      txt(n.valor, x, y0 - 26, 28, fb); txt(n.rotulo, x, y0 - 43, 11, f, ESC);
+      if (n.antes) txt(n.antes, x, y0 - 58, 9.5, n.sobe == null ? f : fb, n.sobe == null ? ESC : n.sobe ? VERDE : VERM);
+      if (i % 2 === 1 || i === d.numeros.length - 1) y -= ch + 6; });
+    y -= 6; }
+  if (d.meta && d.meta.meta > 0) { // barra da meta do mês
+    cabe(60); const pct = Math.max(0, d.meta.vendido / d.meta.meta), bw = COL, bh = 12;
+    txt(`Meta do mês: ${dinheiro(d.meta.meta)}`, M, y - 9, 11, f, ESC); dir(`${Math.round(pct * 100)}%`, DIR, y - 10, 14, fb); y -= 20;
+    ret(M, y - bh, bw, bh, FUNDO); ret(M, y - bh, Math.min(1, pct) * bw, bh, pct >= 1 ? VERDE : AC); y -= bh + 24; }
+  if (d.barras && d.barras.itens.some((b) => b.v > 0)) { // semanas do mês em barras
+    secao(d.barras.titulo, 130); const its = d.barras.itens, mx = Math.max(...its.map((b) => b.v)) || 1, gh = 84, gap = 14, bw = Math.min(70, (COL - gap * (its.length - 1)) / its.length);
+    its.forEach((b, i) => { const x = M + i * (bw + gap), h = Math.max(b.v > 0 ? 3 : 0, gh * b.v / mx); ret(x, y - 16 - gh, bw, h, AC); if (b.v > 0) txt(b.txt, x, y - 16 - gh + h + 4, 9.5, fb); pg.drawLine({ start: { x, y: y - 16 - gh }, end: { x: x + bw, y: y - 16 - gh }, thickness: 0.75, color: FIO }); txt(b.rot, x, y - 16 - gh - 13, 9.5, f, ESC); });
+    y -= gh + 16 + 30; }
+  if (d.desafioAnt) { secao("O desafio da semana passada", 50); cabe(44); txt(d.desafioAnt.cumpriu ? "Cumprido" : "Não foi dessa vez", M, y - 11, 14, fb, d.desafioAnt.cumpriu ? VERDE : ESC); y -= 22; linhas(`${d.desafioAnt.texto}. ${d.desafioAnt.detalhe}`); y -= 12; }
+  if (d.fez?.length) { secao("O que você fez", 40); for (const x of d.fez.slice(0, 8)) item(x.texto, x.emp); y -= 12; }
+  if (d.ficou?.length) { secao("Ficou para trás", 30); for (const x of d.ficou.slice(0, 5)) item(x); y -= 12; }
+  if (d.funil?.length) { secao("Sua carteira por etapa", 60); const mx = Math.max(...d.funil.map((e) => e.n)) || 1;
+    for (const e of d.funil) { cabe(22); txt(e.etapa, M, y - 10, 11); const x0 = M + 150, bw = (COL - 150 - 40) * e.n / mx; ret(x0, y - 12, Math.max(2, bw), 11, AC); txt(String(e.n), x0 + Math.max(2, bw) + 6, y - 10, 11, fb); y -= 21; }
+    if (d.aberto) { y -= 4; linhas(`Em propostas abertas: ${dinheiro(d.aberto)}.`, 11, fb); } y -= 12; }
+  if (d.dinheiro) { secao("Seu dinheiro no mês", 60); const dn = d.dinheiro, lin = (r: string, v: string, forte = false) => { cabe(20); txt(r, M, y - 10, 11, f, ESC); dir(v, DIR, y - 10, forte ? 14 : 11, fb); y -= 20; };
+    if (dn.comissao != null) lin("Comissão", dinheiro(dn.comissao)); lin("Gastos de trabalho", dinheiro(dn.gastos)); if (dn.sobrou != null) { fio(y + 2); y -= 6; lin(dn.sobrou >= 0 ? "Sobrou" : "Faltou", dinheiro(Math.abs(dn.sobrou)), true); } y -= 12; }
+  if (d.carteira?.length) { secao("Movimento da carteira", 30); for (const x of d.carteira) item(x); y -= 12; }
+  if (d.proxima?.length) { secao("Semana que vem", 40); for (const dia of d.proxima) item(dia.itens.join("; "), dia.dia); y -= 12; }
+  if (d.quentes?.length) { secao("Mais quentes", 30); for (const x of d.quentes.slice(0, 3)) item(x); y -= 12; }
+  if (d.prioridades?.length) { secao("Prioridades do próximo mês", 30); for (const x of d.prioridades.slice(0, 3)) item(x); y -= 12; }
+  if (d.desafio) { const ls = quebra(d.desafio, COL - 36, 14, fb), h = 34 + ls.length * 19 + 10; cabe(h + 10); ret(M, y - h, COL, h, FUNDO); ret(M, y - h, 4, h, AC);
+    pg.drawText("DESAFIO DA SEMANA", { x: M + 18, y: y - 22, size: 9, font: fb, color: ESC, characterSpacing: 0.9 }); ls.forEach((l, k) => txt(l, M + 18, y - 42 - k * 19, 14, fb)); y -= h + 18; }
+  if (d.conselho) { cabe(50); linhas(d.conselho, 11.5, fb); y -= 8; }
+  const pgs = doc.getPages(); pgs.forEach((q: any, k: number) => { pg = q; fio(BASE + 20); txt("Babá de Vendas", M, BASE + 6, 9, f, ESC); dir(pgs.length > 1 ? `Página ${k + 1} de ${pgs.length}` : d.periodo, DIR, BASE + 6, 9, f, ESC); });
+  doc.setTitle(paraPdf(`${d.titulo} - ${d.periodo}`));
+  return await doc.save();
+}
