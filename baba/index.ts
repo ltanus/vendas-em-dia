@@ -1412,6 +1412,7 @@ const OFERTA_OBRAS = (tem: boolean) => tem
   : "Uma novidade: eu acompanho as *obras registradas em bases públicas oficiais*. Ainda não tenho a base das suas cidades, mas ela está chegando.\n\nQuer que eu te avise das obras novas da sua região assim que eu tiver? Responda *sim* ou *não*.";
 /** De manhã, em dia de trabalho: pergunta as cidades a quem não informou, oferece os dados de obras uma vez, e só manda a lista para quem disse sim. */
 // ---------- relatórios em PDF: a semana (toda sexta) e o mês (primeiro dia útil), sempre para motivar
+const FAZER: Record<string, string> = { mensagem: "mandar mensagem para", ligar: "ligar para", proposta: "enviar proposta para", amostra: "levar amostra para", visita: "visitar" };
 const DIA_ABR = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 async function numerosPeriodo(dono: string, de: string, ate: string) {
   const [{ data: ev }, { data: vs }] = await Promise.all([
@@ -1429,7 +1430,7 @@ async function numerosPeriodo(dono: string, de: string, ate: string) {
     n.evs.push({ dia, contato }); }
   return n;
 }
-const dif = (agora: number, antes: number, oque: string, fem = false): { antes: string; sobe: boolean | null } => agora === antes ? { antes: `igual ${oque}`, sobe: null } : { antes: `${agora > antes ? "+" : "-"}${Math.abs(agora - antes)} que ${oque}`, sobe: agora > antes };
+const dif = (agora: number, antes: number, oque: string, fem = false): { antes: string; sobe: boolean | null } => agora === antes ? { antes: /^na semana/.test(oque) ? "igual à semana passada" : "igual a " + oque.replace(/^em /, ""), sobe: null } : { antes: `${agora > antes ? "+" : "-"}${Math.abs(agora - antes)} que ${oque}`, sobe: agora > antes };
 /** Monta os dados e o PDF. Devolve null quando não houve movimento no período. */
 async function montaRelatorio(p: any, tipo: "semana" | "mes", hoje: string, mes?: string, guardaDesafio = false): Promise<{ url: string | null; nome: string; destaque: string; desafio: string | null; dados: L.DadosRel } | null> {
   const pd = p.prop_dados || {}, nome1 = String(p.nome || "").split(" ")[0];
@@ -1462,11 +1463,11 @@ async function montaRelatorio(p: any, tipo: "semana" | "mes", hoje: string, mes?
     const opcoes = [semTel >= 3 && { tipo: "telefones", alvo: 3, base: semTel, texto: "Pegar o telefone de 3 clientes que ainda estão sem contato." }, par >= 3 && { tipo: "parados", alvo: 3, base: par, texto: "Retomar 3 clientes parados. É só me dizer _parados_ que eu mostro um por vez." }, { tipo: "contatos", alvo: Math.max(5, n.contatos + 2), base: 0, texto: `Fazer ${Math.max(5, n.contatos + 2)} contatos na semana.` }].filter(Boolean) as any[];
     desafioNovo = { ...(opcoes.find((o) => o.tipo !== da?.tipo) || opcoes[0]), de: hoje };
     const prox: Record<string, string[]> = {};
-    for (const o of ativas.filter((x) => x.prox && x.prox > hoje && x.prox <= L.somaDias(hoje, 7)).sort((x, y) => (x.prox < y.prox ? -1 : 1))) { const k = `${DIA_ABR[L.diaSemana(o.prox)]} ${L.br(o.prox).slice(0, 5)}`; (prox[k] = prox[k] || []).push(`${(L.ACOES[o.acao || "mensagem"] || "Contato").toLowerCase()} ${o.emp}`); }
+    for (const o of ativas.filter((x) => x.prox && x.prox > hoje && x.prox <= L.somaDias(hoje, 7)).sort((x, y) => (x.prox < y.prox ? -1 : 1))) { const k = `${DIA_ABR[L.diaSemana(o.prox)]} ${L.br(o.prox).slice(0, 5)}`; (prox[k] = prox[k] || []).push(`${FAZER[o.acao || "mensagem"] || "falar com"} ${o.emp}`); }
     d = { titulo: "Sua semana", periodo: `${L.br(ini).slice(0, 5)} a ${L.br(hoje)}`, vendedor: { empresa: pd.empresa || null, nome: p.nome }, cor: pd.cor || null, destaque: { rotulo: "Destaque da semana", texto: destaque }, sequencia: seq,
       numeros: [{ rotulo: n.contatos === 1 ? "contato feito" : "contatos feitos", valor: String(n.contatos), ...dif(n.contatos, a.contatos, "na semana passada") }, { rotulo: n.novos === 1 ? "cliente novo" : "clientes novos", valor: String(n.novos), ...dif(n.novos, a.novos, "na semana passada") }, { rotulo: n.propostas === 1 ? "proposta enviada" : "propostas enviadas", valor: String(n.propostas), ...dif(n.propostas, a.propostas, "na semana passada") }, n.vendido ? { rotulo: "vendido", valor: L.dinheiro(n.vendido), antes: n.vendas === 1 ? "1 venda" : n.vendas + " vendas", sobe: null } : { rotulo: n.vendas === 1 ? "venda" : "vendas", valor: String(n.vendas), ...dif(n.vendas, a.vendas, "na semana passada") }],
       desafioAnt, fez: Object.entries(n.porObra).sort((x, y) => y[1].peso - x[1].peso).map(([id, v]) => ({ emp: nomeDe(id) || "", texto: v.texto + (v.peso === 5 ? ((x) => (x && +x.valor > 0 ? ", " + L.dinheiro(+x.valor) : ""))(n.lista.find((vv) => vv.obra === id)) : "") })).filter((x) => x.emp).slice(0, 8),
-      ficou: ativas.filter((o) => o.prox && o.prox < hoje).sort((x, y) => (x.prox < y.prox ? 1 : -1)).slice(0, 5).map((o) => `${o.emp}: ${(L.ACOES[o.acao || "mensagem"] || "contato").toLowerCase()} (era para ${L.br(o.prox).slice(0, 5)})`),
+      ficou: ativas.filter((o) => o.prox && o.prox < hoje).sort((x, y) => (x.prox < y.prox ? 1 : -1)).slice(0, 5).map((o) => `${FAZER[o.acao || "mensagem"] || "falar com"} ${o.emp} (era para ${L.br(o.prox).slice(0, 5)})`.replace(/^./, (x) => x.toUpperCase())),
       proxima: Object.entries(prox).slice(0, 5).map(([dia, its]) => ({ dia, itens: its.length > 3 ? [...its.slice(0, 3), `e mais ${its.length - 3}`] : its })), quentes: abertas.slice(0, 3).map((o) => `${o.emp} (${String(o.st).toLowerCase()}${+o.prop_valor ? ", " + L.dinheiro(+o.prop_valor) : ""})`),
       desafio: desafioNovo.texto.replace(/_/g, ""), conselho: L.conselho({ contatos: n.contatos, propostas: n.propostas, novos: n.novos, vendas: n.vendas }) };
     arquivo = `semana-${hoje}`;
@@ -1490,7 +1491,7 @@ async function montaRelatorio(p: any, tipo: "semana" | "mes", hoje: string, mes?
       funil: L.ETAPAS_PADRAO.map((e) => ({ etapa: L.rot(e, p.etapas), n: ativas.filter((o) => (o.st || "Prospecção") === e).length })).filter((e) => e.n > 0), aberto: aberto || null,
       dinheiro: com != null || gastos > 0 ? { comissao: com, gastos, sobrou: com != null ? com - gastos : null } : null,
       carteira: [n.novos ? `${n.novos === 1 ? "1 cliente novo" : n.novos + " clientes novos"}` : null, nPerd ? `${nPerd === 1 ? "1 perdido" : nPerd + " perdidos"}: ${Object.entries(perd).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, v]) => `${v} por ${k}`).join(", ")}` : null, par90 ? `${par90 === 1 ? "1 parado" : par90 + " parados"} há mais de 90 dias` : null].filter(Boolean) as string[],
-      prioridades: abertas.slice(0, 3).map((o) => `${o.emp}: ${+o.prop_valor ? "proposta de " + L.dinheiro(+o.prop_valor) + " em aberto" : String(o.st).toLowerCase()}`), conselho: L.conselho({ contatos: n.contatos, propostas: n.propostas, novos: n.novos, vendas: n.vendas }) };
+      prioridades: abertas.slice(0, 3).map((o) => `${o.emp}: ${+o.prop_valor ? "proposta de " + L.dinheiro(+o.prop_valor) + " em aberto" : String(o.st).toLowerCase()}`), conselho: abertas.length ? `${n.vendas ? "Mês com venda fechada. " : ""}Comece ${MES_NOME[+L.somaMeses(de, 1).slice(5, 7) - 1]} pelas propostas abertas: é o dinheiro mais perto de entrar.` : n.vendas ? "Mês com venda fechada. O que funcionou com esses clientes vale repetir nos outros." : "Mês de plantar. Cada contato registrado agora é uma venda mais perto no mês que vem." };
     arquivo = `mes-${m}`;
   }
   let url: string | null = null;
