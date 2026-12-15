@@ -1,7 +1,7 @@
 // Lógica pura da Babá de Vendas: entender texto, datas e montar mensagens. Sem acesso a rede ou banco.
 
 export const ACOES: Record<string, string> = {
-  mensagem: "Mandar mensagem", ligar: "Ligar", proposta: "Enviar proposta", amostra: "Levar amostra", visita: "Visitar a obra",
+  mensagem: "Mandar mensagem", ligar: "Ligar", proposta: "Enviar proposta", amostra: "Levar amostra", visita: "Visitar",
 };
 const PLURAL: Record<string, [string, string]> = {
   mensagem: ["mensagem", "mensagens"], ligar: ["ligação", "ligações"], proposta: ["proposta", "propostas"],
@@ -52,6 +52,10 @@ const DIAS: Record<string, number> = { domingo: 0, segunda: 1, terca: 2, quarta:
 /** Acha uma data no texto ("amanhã", "sexta", "em 15 dias", "6 meses", "20/01", "dia 15"). Devolve AAAA-MM-DD ou null. */
 export function achaData(texto: string, hoje: string): string | null {
   let t = " " + norm(texto) + " ";
+  // frequência dita no lugar da data: vale como o próximo retorno
+  if (/\b(uma vez por semana|toda semana|todas as semanas|semanalmente|semanal|1 vez por semana)\b/.test(t)) return somaDias(hoje, 7);
+  if (/\b(quinzenal|quinzenalmente|de 15 em 15|a cada 15 dias|duas vezes por mes)\b/.test(t)) return somaDias(hoje, 15);
+  if (/\b(uma vez por mes|todo mes|todos os meses|mensalmente|mensal|1 vez por mes)\b/.test(t)) return somaDias(hoje, 30);
   t = t.replace(/\b(um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|quinze|vinte|trinta|sessenta|noventa)\b(?=\s+(dias?|semanas?|mes|meses|anos?)\b)/g, (m) => String(NUMEROS[m]));
   let m: RegExpMatchArray | null;
   if ((m = t.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/))) {
@@ -123,7 +127,9 @@ export function achaAcao(texto: string): string | null {
 export function resultado(texto: string): "ganho" | "perdido" | null {
   const t = norm(texto);
   if (/\b(nao tem interesse|sem interesse|nao tem mais interesse|nao quer|nao querem|nao vai comprar|nao vao comprar|comprou de outro|comprou com outro|comprou do concorrente|comprou em outro|fechou com outro|fechou com o concorrente|fechou com a concorrencia|perdi|perdemos|desistiu|desistiram|obra parada|obra parou|obra cancelada)\b/.test(t)) return "perdido";
-  if (/\b(fechou|fechei|fechamos|fecharam|comprou|compraram|vendi|vendemos|pedido fechado|virou cliente|ganhei|ganhamos|bateu o martelo)\b/.test(t) && !/\b(nao|ainda nao|se|quando|talvez|vai ver|quer saber)\b.{0,25}\b(fechou|fechei|fechamos|comprou|compraram)\b/.test(t)) return "ganho";
+  // "comprou" sozinho não diz de quem: só é venda se ele disser que foi com ele
+  const dele = /\b(compr(ou|aram|ou tudo)|fech(ou|aram))\b.{0,30}\b(de mim|comigo|com a gente|da gente|conosco|com nos|o meu|a minha|nosso|nossa)\b/.test(t);
+  if ((dele || /\b(fechei|fechamos|vendi|vendemos|pedido fechado|fechamos pedido|efetuei a venda|efetuar a venda|efetuamos a venda|consegui vender|venda (feita|fechada|concluida)|virou cliente|ganhei|ganhamos|bateu o martelo|fechou (o |a )?(pedido|venda|negocio|compra))\b/.test(t) || (/\b(fechou|fecharam)\b/.test(t) && !/\b(ja |tinha |tinham )?(fechou|fecharam)\b.{0,20}\b(outr|concorr)/.test(t))) && !/\b(nao|ainda nao|se|quando|talvez|vai ver|quer saber)\b.{0,25}\b(fechou|fechei|fechamos|comprou|compraram)\b/.test(t)) return "ganho";
   return null;
 }
 export function motivoPerda(texto: string): string {
@@ -763,6 +769,21 @@ export const totalGeral = (r: { itens: ItemProp[]; desconto?: Desc | null; frete
 export const totalProp = (itens: ItemProp[]) => Math.round(itens.reduce((t, i) => t + (i.preco || 0) * i.qtd, 0) * 100) / 100;
 export const reais2 = (n: number) => "R$ " + (Math.round(n * 100) / 100).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 export const qtdBr = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0+$/, "").replace(".", ",")).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+/** Distância de edição entre duas palavras (para reconhecer correção de digitação). */
+export function distancia(a: string, b: string): number {
+  const m = a.length, n = b.length; let ant = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(ant[j] + 1, cur[j - 1] + 1, ant[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); ant = cur; }
+  return ant[n];
+}
+/** Mensagem que é um pedido à Babá, uma pergunta ou um prazo solto: não pode virar cliente novo. */
+export function naoEhCliente(texto: string): "pedido" | "prazo" | null {
+  const t = norm(texto).replace(/[.!]+$/g, "").trim();
+  if (/^\d+\s*(dias?|semanas?|mes|meses|anos?)$/.test(t) || /^(uma|duas|1|2) vez(es)? por (semana|mes)$/.test(t) || /^(amanha|hoje|sexta|segunda|terca|quarta|quinta|sabado|semana que vem|mes que vem)$/.test(t)) return "prazo";
+  if (/\?/.test(texto)) return "pedido";
+  if (/^(me |manda |mande |envia |envie |qual |quais |quanto |quantos |quem |cade |outro\b|outra\b|outros\b|proxim|mais um|mais uma|pode mandar|pode enviar|quero ver|quero saber|preciso de |preciso saber)/.test(t)) return "pedido";
+  if (/\b(me (mande|manda|envie|envia|passe|passa|mostre|mostra|diga|fala|fale)|por favor)\b/.test(t) && !/\b(telefone|whatsapp|\d{4})\b/.test(t) && t.split(/\s+/).length <= 14) return "pedido";
+  return null;
+}
 /** Texto que a fonte padrão do PDF consegue escrever (Latin-1): troca aspas e traços tipográficos e tira o resto. */
 export const paraPdf = (t: unknown) => String(t ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/•/g, "-").replace(/…/g, "...").replace(/\s+/g, " ").replace(/[^\x20-\x7E\xA0-\xFF]/g, "").trim();
 export function resumoProp(emp: string, d: { itens: ItemProp[]; pagamento?: string | null; entrega?: string | null; validade?: number | null; obs?: string | null; desconto?: Desc | null; frete?: number | null }): string {

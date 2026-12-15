@@ -710,6 +710,25 @@ async function anotacao(p: Perfil, texto: string, hoje: string, midia?: Midia | 
     return envia(p.telefone, `Guardei em *${o.emp}*. ${QUANDO}`);
   }
   // cliente novo
+  if (!midia && !dadosIA && texto) {
+    const cv = p.conversa, tn0 = L.norm(texto).replace(/[.!]+$/g, "").trim(), pal = tn0.split(/\s+/).filter(Boolean);
+    // uma ou duas palavras logo depois de cadastrar alguém: é correção de digitação do nome
+    if (pal.length <= 2 && !/\d/.test(tn0) && cv.ultima && cv.criouEm && Date.now() - cv.criouEm < 4 * 60e3) {
+      const u = await obra(cv.ultima, p.id), ws = u ? u.emp.split(/\s+/) : [], novas = texto.trim().replace(/[.!]+$/g, "").split(/\s+/);
+      const k = ws.findIndex((w) => novas.some((nv) => nv.length >= 5 && L.norm(w) !== L.norm(nv) && L.distancia(L.norm(w), L.norm(nv)) <= 2));
+      if (u && k >= 0) {
+        const nv = novas.find((x) => x.length >= 5 && L.distancia(L.norm(ws[k]), L.norm(x)) <= 2)!; ws[k] = nv.charAt(0).toUpperCase() + nv.slice(1);
+        const nome = ws.join(" "); await db.from("obras").update({ emp: nome }).eq("id", u.id).eq("dono", p.id);
+        return envia(p.telefone, `Corrigi o nome: *${nome}*.`);
+      }
+    }
+    const nc = L.naoEhCliente(texto);
+    if (nc === "prazo") return envia(p.telefone, "Para qual cliente é esse prazo? Me diga o nome junto, por exemplo: _Depósito Portela em 7 dias_.");
+    if (nc === "pedido") {
+      if (cv.atual && !cv.pausada) { await envia(p.telefone, "Não entendi esse pedido. A tarefa aberta agora é esta:"); return mandaTarefa(p, hoje); }
+      return envia(p.telefone, "Não entendi esse pedido, e não quis guardar como cliente por engano.\n\nPara ver o seu dia, escreva *tarefas*. Para ver quem está parado, *parados*. Se for um cliente novo, me diga o nome da empresa e com quem você fala.");
+    }
+  }
   const ia = dadosIA ?? (texto ? await claude(SIS_EXTRAI, [{ type: "text", text: texto }]) : null);
   const base = texto ? L.extraiAnotacao(texto) : { emp: "", cont: null, tel: null, bai: null };
   const semNome = !(ia?.emp || base.emp);
@@ -730,7 +749,8 @@ async function anotacao(p: Perfil, texto: string, hoje: string, midia?: Midia | 
   if (error || !criada) return envia(p.telefone, "Não consegui guardar agora. Me manda de novo daqui a pouco, por favor.");
   await registra(p.id, criada.id, "vendedor", midia?.evento || "nota", texto || null, midia);
   await registra(p.id, criada.id, "baba", "acao", "Cliente criado: " + emp + (data ? `. Próximo passo: ${L.ACOES[acao!]} em ${L.br(data)}` : ""));
-  c.ultima = criada.id;
+  c.ultima = criada.id; c.criouEm = Date.now();
+  if (!midia && texto && !semNome && L.resultado(texto) === "ganho") { const oNovo = await obra(criada.id, p.id); if (oNovo) { await salvaConversa(p); return ganhou(p, oNovo, texto, hoje); } } // já chegou contando que fechou
   const det = [nova.cont, nova.tel, nova.bai].filter(Boolean).join(" · ");
   if (semNome) {
     c.aguarda = "nome"; c.obra = criada.id; await salvaConversa(p);
@@ -2256,7 +2276,7 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
       return envia(p.telefone, `Anotei: ${c.motivo}. Quer que eu te lembre de tentar de novo em 6 meses? Responda *sim* ou *não*.`);
     } else if (estado === "retentar") {
       const motivo = c.motivo || "sem interesse"; delete c.motivo;
-      if (SIM.test(n0) || /\b(tenta|tentar|6 meses|seis meses|lembra|lembre)\b/.test(n0)) {
+      if (SIM.test(n0) || /^sim\b/.test(n0) || !!L.achaData(texto, hoje) || /\b(tenta|tentar|6 meses|seis meses|lembra|lembre)\b/.test(n0)) {
         const data = dia(p, L.achaData(texto, hoje) || L.somaMeses(hoje, 6)), acao = o.tel ? "mensagem" : "visita";
         await altera(p, o, { prox: data, acao, acao_nota: "tentar de novo (antes: " + motivo + ")", tentativas: 0, motivo, st: o.st === "Cliente" ? "Cliente" : "Prospecção" }, `Não deu agora (${motivo}). Tenta de novo em ${L.br(data)}`, hoje);
         await envia(p.telefone, `Combinado. Eu te lembro de *${o.emp}* ${L.dataFalada(data, hoje)}.`);
@@ -2357,6 +2377,7 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
   }
   if (c.atual && !c.pausada && (!forcado || forcado === c.atual)) {
     const o = await obra(c.atual, p.id);
+    if (o && !forcado && L.naoEhCliente(texto) === "pedido" && !L.achaData(texto, hoje)) { await envia(p.telefone, "A tarefa aberta agora é esta:"); return mandaTarefa(p, hoje); } // perguntou sobre a tarefa: mostra de novo, sem anotar a pergunta no cliente
     if (o) {
       const r = await anotaEm(p, o, texto, hoje, null, guardado);
       await guardaExtra(o);
