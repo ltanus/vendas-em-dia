@@ -1061,7 +1061,7 @@ async function pedidoDoPainel(req: Request, corpo: any): Promise<Response> {
   const hoje = L.hojeSP(), o = corpo.obra ? await obra(String(corpo.obra), p.id) : null;
   if (["rel_semana", "rel_mes", "rel_mes_passado"].includes(String(corpo.pedido))) {
     const r = await montaRelatorio(p, corpo.pedido === "rel_semana" ? "semana" : "mes", hoje, corpo.pedido === "rel_mes_passado" ? L.somaMeses(hoje.slice(0, 8) + "01", -1).slice(0, 7) : undefined);
-    return r ? (r.url ? responde({ ok: true, url: r.url, destaque: r.destaque }) : responde({ ok: false, erro: "falha" })) : responde({ ok: false, erro: "vazio" });
+    return r ? (r.url ? responde({ ok: true, url: r.url, destaque: r.destaque, ...(DE_ENSAIO(p.telefone) ? { dados: r.dados } : {}) }) : responde({ ok: false, erro: "falha" })) : responde({ ok: false, erro: "vazio" });
   }
   if (!o) return responde({ ok: false, erro: "cliente" });
   quemIA = { tel: p.telefone, dono: p.id };
@@ -1431,7 +1431,7 @@ async function numerosPeriodo(dono: string, de: string, ate: string) {
 }
 const dif = (agora: number, antes: number, oque: string, fem = false): { antes: string; sobe: boolean | null } => agora === antes ? { antes: `igual ${oque}`, sobe: null } : { antes: `${agora > antes ? "+" : "-"}${Math.abs(agora - antes)} que ${oque}`, sobe: agora > antes };
 /** Monta os dados e o PDF. Devolve null quando não houve movimento no período. */
-async function montaRelatorio(p: any, tipo: "semana" | "mes", hoje: string, mes?: string, guardaDesafio = false): Promise<{ url: string | null; nome: string; destaque: string; desafio: string | null } | null> {
+async function montaRelatorio(p: any, tipo: "semana" | "mes", hoje: string, mes?: string, guardaDesafio = false): Promise<{ url: string | null; nome: string; destaque: string; desafio: string | null; dados: L.DadosRel } | null> {
   const pd = p.prop_dados || {}, nome1 = String(p.nome || "").split(" ")[0];
   const { data: obs } = await db.from("obras").select("id,emp,st,prox,acao,ult,tel,prop_valor,prop_chance,apagada_em,motivo,pessoal").eq("dono", p.id).limit(3000);
   const todas = ((obs as any[]) ?? []).filter((o) => !o.pessoal), ativas = todas.filter((o) => !o.apagada_em), nomeDe = (id: string) => todas.find((o) => o.id === id)?.emp || null;
@@ -1500,7 +1500,7 @@ async function montaRelatorio(p: any, tipo: "semana" | "mes", hoje: string, mes?
     if (!error) { const { data: su } = await db.storage.from("midias").createSignedUrl(cam, 7 * 86400); url = (su as any)?.signedUrl || null; }
   } catch (e) { console.error("pdf do relatório", e); }
   if (desafioNovo && (guardaDesafio || !p.desafio)) await db.from("perfis").update({ desafio: desafioNovo }).eq("id", p.id);
-  return { url, nome: tipo === "semana" ? `Sua semana - ${L.br(hoje).replace(/\//g, "-")}` : `Seu mes - ${d.periodo}`, destaque: d.destaque.texto, desafio: tipo === "semana" ? desafioNovo?.texto || null : null };
+  return { url, nome: tipo === "semana" ? `Sua semana - ${L.br(hoje).replace(/\//g, "-")}` : `Seu mes - ${d.periodo}`, destaque: d.destaque.texto, desafio: tipo === "semana" ? desafioNovo?.texto || null : null, dados: d };
 }
 /** Monta e manda o relatório pelo WhatsApp. Devolve false quando não havia o que mostrar. */
 async function mandaRelatorio(dono: string, tipo: "semana" | "mes", hoje: string, o: { rotina?: boolean; mes?: string } = {}): Promise<boolean> {
