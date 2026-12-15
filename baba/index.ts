@@ -2054,6 +2054,11 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
   }
   // só um valor, logo depois de fechar uma venda: é o valor dela, mesmo com tarefa aberta
   if (!c.aguarda && !it && /\b(quanto (eu )?(ja )?(vendi|fechei|faturei)|quanto (eu )?tenho (pra|para) fechar|minha previsao|meu faturamento|previsao de (vendas|faturamento))\b/.test(n0)) return previsaoFalada(p, hoje);
+  if (/\brelatorio\b/.test(n0) && /\b(semana|semanal|mes|mensal)\b/.test(n0) && !["prop_pdf", "treino"].includes(c.aguarda)) { // relatório em PDF da semana ou do mês: não precisa de inteligência
+    const mesDito = MES_NOME.findIndex((m) => new RegExp("\\b" + L.norm(m) + "\\b").test(n0)), passado = /\b(mes passado|ultimo mes)\b/.test(n0) || (mesDito >= 0 && mesDito + 1 !== +hoje.slice(5, 7));
+    const mesAlvo = mesDito >= 0 && passado ? `${mesDito + 1 > +hoje.slice(5, 7) ? +hoje.slice(0, 4) - 1 : hoje.slice(0, 4)}-${String(mesDito + 1).padStart(2, "0")}` : passado ? L.somaMeses(hoje.slice(0, 8) + "01", -1).slice(0, 7) : undefined;
+    await mandaRelatorio(p.id, /\b(semana|semanal)\b/.test(n0) ? "semana" : "mes", hoje, { mes: mesAlvo }); return;
+  }
   if (!c.aguarda && /\b(gasto|despesa|lancamento|custo)\b/.test(n0) && (await mexeNoUltimoGasto(p, texto, n0))) return;
   if (!c.aguarda) {
     const mc = n0.match(/^(cancelei|parei de pagar|nao pago mais|encerrei|nao tenho mais)\s+(?:o |a |os |as |meu |minha )?(.{3,40})$/);

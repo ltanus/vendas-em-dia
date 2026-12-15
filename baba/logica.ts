@@ -780,7 +780,7 @@ export function naoEhCliente(texto: string): "pedido" | "prazo" | null {
   const t = norm(texto).replace(/[.!]+$/g, "").trim();
   if (/^\d+\s*(dias?|semanas?|mes|meses|anos?)$/.test(t) || /^(uma|duas|1|2) vez(es)? por (semana|mes)$/.test(t) || /^(amanha|hoje|sexta|segunda|terca|quarta|quinta|sabado|semana que vem|mes que vem)$/.test(t)) return "prazo";
   if (/\?/.test(texto)) return "pedido";
-  if (/^(me |manda |mande |envia |envie |qual |quais |quanto |quantos |quem |cade |outro\b|outra\b|outros\b|proxim|mais um|mais uma|pode mandar|pode enviar|quero ver|quero saber|preciso de |preciso saber)/.test(t)) return "pedido";
+  if (/^(me |manda |mande |envia |envie |qual |quais |quanto |quantos |quem |cade |outro\b|outra\b|outros\b|proxim|mais um|mais uma|pode mandar|pode enviar|quero ver|quero saber|quero o |quero a |quero um |quero uma |quero meu |quero minha |quero os |quero as |preciso de |preciso saber)/.test(t)) return "pedido";
   if (/\b(me (mande|manda|envie|envia|passe|passa|mostre|mostra|diga|fala|fale)|por favor)\b/.test(t) && !/\b(telefone|whatsapp|\d{4})\b/.test(t) && t.split(/\s+/).length <= 14) return "pedido";
   return null;
 }
