@@ -722,6 +722,15 @@ async function anotacao(p: Perfil, texto: string, hoje: string, midia?: Midia | 
         return envia(p.telefone, `Corrigi o nome: *${nome}*.`);
       }
     }
+    // "e fechamos pedido", "fechei", "perdi": resultado sem dizer de quem; vale para o último cliente de que ele falou
+    const resSolto = L.resultado(texto), sobra = pal.filter((w) => !/^(e|ja|tambem|tb|tbm|hoje|ontem|agora|o|a|os|as|um|uma|com|ele|ela|eles|la|fechamos|fechei|fechou|fecharam|vendi|vendemos|pedido|venda|negocio|compra|perdi|perdemos|ganhei|ganhamos|conseguimos|consegui|fechado|fechada)$/.test(w));
+    if (resSolto && !sobra.length) {
+      const u = cv.ultima ? await obra(cv.ultima, p.id) : null;
+      if (!u) return envia(p.telefone, "De qual cliente você está falando? Me diga o nome dele junto, por exemplo: _fechamos com a Santos e Ramos_.");
+      if (resSolto === "ganho") return ganhou(p, u, texto, hoje);
+      cv.aguarda = "motivo"; cv.obra = u.id; await salvaConversa(p);
+      return envia(p.telefone, `Que pena. É sobre *${u.emp}*? Se for, me diga o motivo em poucas palavras (_preço_, _comprou de outro_, _sem interesse_). Se for outro cliente, me diga o nome.`);
+    }
     const nc = L.naoEhCliente(texto);
     if (nc === "prazo") return envia(p.telefone, "Para qual cliente é esse prazo? Me diga o nome junto, por exemplo: _Depósito Portela em 7 dias_.");
     if (nc === "pedido") {
