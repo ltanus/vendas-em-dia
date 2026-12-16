@@ -1018,9 +1018,43 @@ document.addEventListener("click",function(ev){
   if(a){var id=a.getAttribute("data-apaga-gasto");sb.from("gastos").update({apagado_em:new Date().toISOString()}).eq("id",id).then(function(){E.ocupado=false;E.gastos=(E.gastos||[]).filter(function(g){return g.id!==id});desenha()},function(){E.ocupado=false})}
   else{var idf=e.getAttribute("data-encerra-fixo");sb.from("custos_fixos").update({ate:hoje()}).eq("id",idf).then(function(){E.ocupado=false;(E.fixos||[]).forEach(function(f){if(f.id===idf)f.ate=hoje()});desenha()},function(){E.ocupado=false})}
 });
+// ---------- contratos com mensalidade: a receita que se repete
+function buscaContratos(){
+  if(E.contratosPedido||!sb)return;E.contratosPedido=true;
+  sb.from("contratos").select("id,obra,cliente,descricao,valor_mensal,inicio,renova_em,status,encerrado_em").order("renova_em",{ascending:true}).limit(1000).then(function(r){E.contratos=r.data||[];if(rota()==="previsao")desenha()},function(){E.contratos=[]});
+}
+function telaContratos(){
+  buscaContratos();
+  if(E.contratos===undefined)return '<div class="vazio">Carregando os contratos…</div>';
+  var at=E.contratos.filter(function(c){return c.status==="ativo"}),tot=at.reduce(function(t,c){return t+(+c.valor_mensal||0)},0),h30=new Date();h30.setDate(h30.getDate()+30);var lim=iso_(h30),perto=at.filter(function(c){return c.renova_em&&c.renova_em<=lim});
+  var h='<section class="sec"><h2>Contratos com mensalidade</h2><div class="pv-num">'+
+    '<div class="pv-cx"><small>Receita de contratos</small><b>'+reais2(tot)+'</b><span>por mês</span></div>'+
+    '<div class="pv-cx"><small>Em um ano</small><b>'+reais(tot*12)+'</b><span>se todos renovarem</span></div>'+
+    '<div class="pv-cx"><small>Contratos ativos</small><b>'+at.length+'</b><span>'+(perto.length?(perto.length===1?"1 vence":perto.length+" vencem")+" nos próximos 30 dias":"nenhum vence nos próximos 30 dias")+'</span></div></div></section>';
+  h+='<section class="sec"><h2>Ativos <small>por data de renovação</small></h2>'+(at.length?'<div class="lista fina">'+at.map(function(c){
+      var venc=c.renova_em&&c.renova_em<=lim;
+      return '<div class="pv-l pv-g"><span class="n" title="'+esc(c.descricao||"")+'">'+esc(c.cliente)+(c.descricao?' <span style="color:var(--mut);font-weight:400">· '+esc(c.descricao)+'</span>':'')+'</span><span class="val">'+reais2(c.valor_mensal)+' por mês</span><span class="pill s-prosp"'+(venc?' style="background:var(--ac-soft);color:var(--ac-h);font-weight:600"':'')+'>'+(c.renova_em?(venc?"vence ":"renova ")+br(c.renova_em):"sem data")+'</span><span class="q so-edita"><button type="button" class="lk" data-encerra-contrato="'+esc(c.id)+'">encerrar</button></span></div>'}).join("")+'</div>':'<div class="vazio">Nenhum contrato ativo. Manutenção, monitoramento, portaria: tudo o que o cliente paga todo mês entra aqui.</div>')+'</section>';
+  h+='<section class="sec so-edita"><h2>Anotar um contrato</h2><form id="formContrato" class="pv-form" novalidate><label class="campo">Cliente<input id="ctCli" list="ctClis" placeholder="Nome do cliente" autocomplete="off"></label><datalist id="ctClis">'+E.obras.slice(0,600).map(function(o){return '<option value="'+esc(o.emp||"")+'">'}).join("")+'</datalist><label class="campo">O que é<input id="ctDesc" maxlength="80" placeholder="Manutenção preventiva"></label><label class="campo">Valor por mês (R$)<input id="ctValor" inputmode="decimal" placeholder="850"></label><label class="campo">Renova em<input id="ctRenova" type="date"></label><button type="submit" class="bt pri">Anotar contrato</button></form><p class="msg" id="ctMsg" role="alert" style="margin:6px 2px 0"></p><p style="color:var(--mut);font-size:14px;margin:4px 2px 0">Mais rápido: diga para a Babá <i>fechei contrato de manutenção com o Solar, 850 por mês</i>.</p></section>';
+  return h;
+}
+document.addEventListener("submit",function(ev){
+  if(ev.target.id!=="formContrato")return;ev.preventDefault();if(!sb||E.ocupado)return;
+  var msg=$("#ctMsg"),nome=$("#ctCli").value.trim(),valor=valorDigitado($("#ctValor").value),o=E.obras.filter(function(x){return (x.emp||"").toLowerCase()===nome.toLowerCase()})[0];
+  if(!nome){msg.textContent="Diga de qual cliente é o contrato.";return}
+  if(!valor){msg.textContent="Digite o valor por mês, por exemplo 850.";return}
+  var ren=$("#ctRenova").value;if(!ren){var d=new Date();d.setFullYear(d.getFullYear()+1);ren=iso_(d)}
+  E.ocupado=true;msg.textContent="";
+  sb.from("contratos").insert({obra:o?o.id:null,cliente:o?o.emp:nome,descricao:$("#ctDesc").value.trim()||"manutenção",valor_mensal:valor,inicio:hoje(),renova_em:ren,origem:"painel"}).select().single().then(function(r){E.ocupado=false;if(r.error||!r.data){msg.textContent="Não consegui guardar. Tente de novo.";return}E.contratos=(E.contratos||[]).concat([r.data]).sort(function(a,b){return String(a.renova_em||"9")<String(b.renova_em||"9")?-1:1});desenha()},function(){E.ocupado=false;msg.textContent="Sem conexão. Tente de novo."});
+});
+document.addEventListener("click",function(ev){
+  var b=ev.target.closest("[data-encerra-contrato]");if(!b||!sb||E.ocupado)return;
+  if(b.getAttribute("data-certeza")!=="1"){b.setAttribute("data-certeza","1");b.textContent="encerrar mesmo?";setTimeout(function(){if(b.isConnected){b.removeAttribute("data-certeza");b.textContent="encerrar"}},4000);return}
+  var id=b.getAttribute("data-encerra-contrato");E.ocupado=true;
+  sb.from("contratos").update({status:"encerrado",encerrado_em:hoje()}).eq("id",id).then(function(){E.ocupado=false;(E.contratos||[]).forEach(function(c){if(c.id===id){c.status="encerrado";c.encerrado_em=hoje()}});desenha()},function(){E.ocupado=false});
+});
 function telaPrevisao(){
-  var cab='<div class="verbar">'+seg("fin",[["vendas","Vendas"],["gastos","Gastos"]],"Parte do financeiro")+'<span class="so-edita" style="margin-left:auto;font-size:14.5px;color:var(--mut)">Relatório em PDF: <button type="button" class="lk" data-rel="rel_semana">semana</button><button type="button" class="lk" data-rel="rel_mes">este mês</button><button type="button" class="lk" data-rel="rel_mes_passado">mês passado</button></span></div><p class="msg" id="relMsg" role="status" style="margin:-6px 2px 10px;color:var(--mut)">'+(E.relMsg||"")+'</p>';
-  return cab+(VER.fin==="gastos"?telaGastos():telaVendas());
+  var cab='<div class="verbar">'+seg("fin",[["vendas","Vendas"],["contratos","Contratos"],["gastos","Gastos"]],"Parte do financeiro")+'<span class="so-edita" style="margin-left:auto;font-size:14.5px;color:var(--mut)">Relatório em PDF: <button type="button" class="lk" data-rel="rel_semana">semana</button><button type="button" class="lk" data-rel="rel_mes">este mês</button><button type="button" class="lk" data-rel="rel_mes_passado">mês passado</button></span></div><p class="msg" id="relMsg" role="status" style="margin:-6px 2px 10px;color:var(--mut)">'+(E.relMsg||"")+'</p>';
+  return cab+(VER.fin==="gastos"?telaGastos():VER.fin==="contratos"?telaContratos():telaVendas());
 }
 function telaVendas(){
   buscaVendas();

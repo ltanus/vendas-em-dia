@@ -1077,3 +1077,36 @@ export async function pdfRelatorio(PDF: any, d: DadosRel): Promise<Uint8Array> {
   doc.setTitle(paraPdf(`${d.titulo} - ${d.periodo}`));
   return await doc.save();
 }
+
+// ---------- ramo do vendedor: com o que ele trabalha define o vocabulário e o que a Babá oferece
+export type Ramo = "construcao" | "seguranca" | "geral";
+/** Lê a resposta de "você trabalha com o quê?". */
+export function ramoDe(texto: string): Ramo {
+  const t = norm(texto);
+  if (/\b(seguranca|cftv|camera|cameras|alarme|alarmes|portaria|controle de acesso|portao|portoes|cerca eletrica|monitoramento|integrador|automacao|interfone|catraca|cancela|vigilancia|rastreamento|incendio)\b/.test(t)) return "seguranca";
+  if (/\b(piso|pisos|revestimento|revestimentos|tinta|tintas|argamassa|cimento|esquadria|esquadrias|louca|loucas|metais|material de construcao|materiais de construcao|acabamento|acabamentos|construtora|construtoras|obra|obras|porcelanato|telha|telhas|vidro|vidros|marmore|granito|gesso|drywall|aco|vergalhao|concreto|tijolo|bloco|hidraulic|eletric|elevador|impermeabiliz)/.test(t)) return "construcao";
+  return "geral";
+}
+export const RAMO_NOME: Record<Ramo, string> = { construcao: "construção", seguranca: "segurança e integração", geral: "vendas para empresas" };
+/** Nomes das cinco etapas sugeridos para cada ramo (null = os nomes padrão). */
+export const ETAPAS_RAMO: Record<Ramo, string[] | null> = { construcao: null, seguranca: ["Contato", "Visita técnica", "Proposta", "Negociação", "Fechado"], geral: ["Contato", "Conversa", "Proposta", "Negociação", "Fechado"] };
+/** Frases fixas da Babá que falam em obra, trocadas para quem não vende para obra. Só frases inteiras dela: o que o vendedor escreveu não é tocado. */
+const SEM_OBRA: [RegExp, string][] = [
+  [/perguntar da próxima obra/g, "perguntar do próximo projeto"], [/perguntar se tem obra nova/g, "perguntar se tem projeto novo"],
+  [/qual o nome desse cliente ou dessa obra/gi, "qual o nome desse cliente"], [/o nome da empresa ou da obra/g, "o nome da empresa"],
+  [/passar na obra e pegar o contato/g, "passar no cliente e pegar o contato"], [/Passe na obra e pegue o contato/g, "Passe no cliente e pegue o contato"],
+  [/Passe na obra, veja em que fase está e/g, "Passe no cliente, veja como estão as coisas e"], [/pergunte como está a obra/g, "pergunte como estão as coisas por lá"],
+  [/como está o andamento da obra/g, "como estão as coisas por aí"], [/me conte em que fase está a obra/g, "me conte como foi"],
+  [/ver a fase da obra e apresentar o produto/g, "ver o momento do cliente e apresentar a solução"], [/, dá para ver na placa da obra,/g, ","],
+  [/Empresa ou obra:/g, "Empresa:"], [/Obra ou construtora:/g, "Empresa:"], [/De qual obra/g, "De qual cliente"], [/É essa obra mesmo/g, "É esse cliente mesmo"],
+  [/por exemplo: pisos e revestimentos, tintas, esquadrias/g, "por exemplo: câmeras, controle de acesso, manutenção"],
+];
+export function falaDoRamo(texto: string, ramo: Ramo | null | undefined): string {
+  if (!ramo || ramo === "construcao") return texto;
+  let t = texto; for (const [de, para] of SEM_OBRA) t = t.replace(de, para); return t;
+}
+/** Contexto do ramo para os textos escritos pela inteligência (mensagem, roteiro, abertura). */
+export function contextoRamo(ramo: Ramo | null | undefined): string {
+  return ramo === "seguranca" ? " Ramo: segurança eletrônica e integração (câmeras, controle de acesso, portões, alarmes, manutenção). Os clientes são condomínios, empresas, indústrias e comércios; quem decide costuma ser o síndico, a administradora ou o gerente. Não fale em obra, construtora nem fase de obra."
+    : ramo === "geral" ? " Ramo: vendas para empresas. Não fale em obra, construtora nem fase de obra, a não ser que os dados do cliente falem." : "";
+}
