@@ -135,6 +135,23 @@ a:hover{color:var(--dest-h)}
 .painel-pe{margin-top:28px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;color:var(--sec);font-size:17px}
 
 /* para quem e dados */
+.planos-aviso{max-width:64ch;font-size:18px;color:var(--sec);margin:14px 0 36px}
+.planos-aviso b{color:var(--tinta,inherit)}
+.planos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:20px;align-items:stretch}
+.plano{background:var(--sup);border:1px solid var(--linha);border-radius:22px;padding:28px 24px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.plano.meio{border:2px solid var(--dest);padding:27px 23px}
+.plano .selo{align-self:flex-start;font-size:13.5px;font-weight:600;color:var(--dest-h);background:var(--dest-suave,#FBEAE2);border-radius:999px;padding:4px 12px;margin-bottom:6px}
+.plano h3{font-size:24px;line-height:1.15}
+@media (min-width:960px){.plano:not(.meio){padding-top:71px}}
+.plano .pra{color:var(--sec);font-size:16.5px;min-height:3em}
+.plano .preco{font-size:42px;font-weight:700;letter-spacing:-.02em;line-height:1;margin:10px 0 2px;font-variant-numeric:tabular-nums}
+.plano .preco small{font-size:16px;font-weight:400;color:var(--sec);letter-spacing:0}
+.plano .inclui{font-size:15px;font-weight:600;margin:16px 0 4px}
+.plano ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px;font-size:16.5px}
+.plano li{padding-left:22px;position:relative;line-height:1.35}
+.plano li::before{content:"";position:absolute;left:2px;top:.5em;width:9px;height:5px;border-left:2px solid var(--dest);border-bottom:2px solid var(--dest);transform:rotate(-45deg)}
+.planos-fim{margin-top:32px;display:flex;flex-wrap:wrap;gap:14px 20px;align-items:center}
+.planos-fim span{color:var(--sec);font-size:16px}
 .grade2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:20px}
 .caixa{background:var(--sup);border:1px solid var(--linha);border-radius:24px;padding:clamp(28px,4vw,44px)}
 .caixa h2{font-size:clamp(28px,3.4vw,36px);line-height:1.15;letter-spacing:-.02em;margin-bottom:24px}
@@ -179,6 +196,7 @@ a:hover{color:var(--dest-h)}
     <nav aria-label="Seções">
       <a class="some" href="#dia">Um dia</a>
       <a class="some" href="#faz">O que ela faz</a>
+      <a class="some" href="#planos">Planos</a>
       <a class="some" href="#perguntas">Perguntas</a>
       <a href="painel/"><span class="largo">Entrar no painel</span><span class="curto">Painel</span></a>
       <a class="cta" href="https://wa.me/5531995704429?text=oi">Começar</a>
@@ -336,6 +354,53 @@ a:hover{color:var(--dest-h)}
       <li><p><b>Ela não fala com o seu cliente.</b> A Babá conversa com você. Quem manda a mensagem para o cliente é você, do seu número.</p></li>
     </ul>
   </div>
+</section>
+
+<section id="planos" class="miolo faixa">
+  <div class="olho">Planos</div>
+  <h2 class="titulo">Um plano para cada momento da sua venda.</h2>
+  <p class="planos-aviso"><b>Gratuito durante o lançamento.</b> Hoje todo mundo usa tudo, sem pagar. Quando a cobrança começar, você será avisado antes e escolhe o seu plano.</p>
+  <div class="planos">
+    <article class="plano">
+      <h3>Essencial</h3>
+      <p class="pra">Para parar de esquecer cliente.</p>
+      <p class="preco">R$ 99 <small>por mês</small></p>
+      <p class="inclui">O que vem:</p>
+      <ul>
+        <li>Secretária no WhatsApp: agenda do dia, lembretes e cobrança de retornos</li>
+        <li>Registro por texto, áudio e foto</li>
+        <li>Painel com tarefas, clientes, funil e mapa</li>
+        <li>Relatório da semana em PDF</li>
+      </ul>
+    </article>
+    <article class="plano meio">
+      <span class="selo">Mais escolhido</span>
+      <h3>Profissional</h3>
+      <p class="pra">Para vender mais com a carteira que você já tem.</p>
+      <p class="preco">R$ 149 <small>por mês</small></p>
+      <p class="inclui">Tudo do Essencial, e mais:</p>
+      <ul>
+        <li>Mensagens prontas, roteiro de ligação e resposta a objeções</li>
+        <li>Proposta em PDF com a sua marca</li>
+        <li>Financeiro: previsão de vendas, contratos com mensalidade, gastos e comissão</li>
+        <li>Relatório do mês em PDF</li>
+        <li>Treino de abordagem, com a Babá no papel do comprador</li>
+      </ul>
+    </article>
+    <article class="plano">
+      <h3>Completo</h3>
+      <p class="pra">Para fazer a carteira crescer.</p>
+      <p class="preco">R$ 299 <small>por mês</small></p>
+      <p class="inclui">Tudo do Profissional, e mais:</p>
+      <ul>
+        <li>Busca de empresas novas na internet, na sua região</li>
+        <li>Preparo de visita com pesquisa sobre a empresa</li>
+        <li>Novidades dos seus clientes toda semana</li>
+        <li>Obras registradas na sua região, para quem vende para obra</li>
+      </ul>
+    </article>
+  </div>
+  <div class="planos-fim"><a class="bt pri" href="https://wa.me/5531995704429?text=oi">Começar pelo WhatsApp</a><span>Valores por vendedor. Sem limite de clientes em nenhum plano.</span></div>
 </section>
 
 <section id="perguntas" class="branca">
