@@ -2111,6 +2111,16 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
   }
   // só um valor, logo depois de fechar uma venda: é o valor dela, mesmo com tarefa aberta
   if (!c.aguarda && !it && /\b(quanto (eu )?(ja )?(vendi|fechei|faturei)|quanto (eu )?tenho (pra|para) fechar|minha previsao|meu faturamento|previsao de (vendas|faturamento))\b/.test(n0)) return previsaoFalada(p, hoje);
+  // contrato com mensalidade dito de forma direta: não é venda avulsa nem gasto
+  if (!c.aguarda && /\b(contrato|mensalidade)\b/.test(n0) && (/\b(por mes|ao mes|mensal|mensais|mensalidade|renov\w*|prorrog\w*)\b|\/mes/.test(n0) || /\b(cancelou|cancelaram|encerrou|encerraram|rescindiu|rescindiram)\b/.test(n0)) && !/\?/.test(texto)) {
+    const idC = L.obraCitada(texto, await listaObras(p.id)) || c.ultima || null, oC = idC ? await obra(idC, p.id) : null;
+    if (/\b(cancelou|cancelaram|encerrou|encerraram|rescindiu|rescindiram)\b/.test(n0)) return oC ? encerraContrato(p, oC, hoje) : envia(p.telefone, "De qual cliente é o contrato que encerrou? Me diga o nome.");
+    const mv = n0.match(/(\d[\d.,]*)\s*(mil|k)?\s*(?:reais|r\$)?\s*(?:por mes|ao mes|mensal|mensais|\/mes|de mensalidade)/), valor = mv ? (L.achaValor(mv[1] + (mv[2] ? " mil" : ""), true) || null) : null;
+    const mm = n0.match(/(\d{1,3})\s*mes(?:es)?\b/), anos = n0.match(/\b(um|1|dois|2|tres|3)\s*anos?\b/), meses = mm ? +mm[1] : anos ? ({ um: 12, "1": 12, dois: 24, "2": 24, tres: 36, "3": 36 } as Record<string, number>)[anos[1]] : null;
+    const md = texto.match(/contrato de ([^,.;]{3,50}?)(?=\s+(?:com|da|do|de|para|pro|pra|por)\b|[,.;]|$)/i);
+    if (!oC) return envia(p.telefone, "Com qual cliente é esse contrato? Me diga o nome. Se ele ainda não está na sua lista, me conte dele primeiro que eu cadastro.");
+    return registraContrato(p, oC, { valor, meses, descricao: md ? md[1].trim() : null, renova: null }, texto, hoje);
+  }
   if (/\brelatorio\b/.test(n0) && /\b(semana|semanal|mes|mensal)\b/.test(n0) && !["prop_pdf", "treino"].includes(c.aguarda)) { // relatório em PDF da semana ou do mês: não precisa de inteligência
     const mesDito = MES_NOME.findIndex((m) => new RegExp("\\b" + L.norm(m) + "\\b").test(n0)), passado = /\b(mes passado|ultimo mes)\b/.test(n0) || (mesDito >= 0 && mesDito + 1 !== +hoje.slice(5, 7));
     const mesAlvo = mesDito >= 0 && passado ? `${mesDito + 1 > +hoje.slice(5, 7) ? +hoje.slice(0, 4) - 1 : hoje.slice(0, 4)}-${String(mesDito + 1).padStart(2, "0")}` : passado ? L.somaMeses(hoje.slice(0, 8) + "01", -1).slice(0, 7) : undefined;
