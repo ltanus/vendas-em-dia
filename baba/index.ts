@@ -2536,16 +2536,28 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
   // esperando o próximo passo de um cliente
   if (c.aguarda === "proximo" && c.obra && it !== "apagar" && it !== "recuperar") {
     const o = await obra(c.obra, p.id), seguir = !!c.depoisAvanca;
-    const fecha = async () => { delete c.aguarda; delete c.obra; delete c.depoisAvanca; delete c.sug; if (seguir) delete c.pedeTel; await salvaConversa(p); if (seguir) return avanca(p, hoje); };
+    const fecha = async () => { delete c.aguarda; delete c.obra; delete c.depoisAvanca; delete c.sug; delete c.naoEnt; if (seguir) delete c.pedeTel; await salvaConversa(p); if (seguir) return avanca(p, hoje); };
     if (!o) return fecha();
     if (c.sug && (it === "comecar" || SIM.test(n0))) { await aplicaSugestao(p, o, hoje); return fecha(); }
     if (it === "nada" || it === "cancelar") { await registra(p.id, o.id, "baba", "acao", "Sem próximo passo, por decisão do vendedor"); await envia(p.telefone, `Tudo bem. *${o.emp}* fica guardado, sem data para voltar.`); return fecha(); }
     if (await aplicaProximoPasso(p, o, texto, hoje)) return fecha();
     if (it === "pausa") { c.pausada = true; delete c.aguarda; delete c.obra; if (seguir) c.i = (c.i || 0) + 1; delete c.atual; delete c.depoisAvanca; await salvaConversa(p); return envia(p.telefone, "Parei aqui. Quando quiser voltar, diga *continuar*."); }
     const ex = L.extraiAnotacao(texto), outro = !!ex.emp && ex.emp.length < texto.length - 5 && !L.norm(texto).includes(L.norm(o.emp || "###")) && (!!ex.tel || /\b(falo com|bairro|contato e|responsavel)\b/.test(L.norm(texto)) || /^(construtora|incorporadora|obra|edificio|residencial|condominio|engenharia)\b/.test(L.norm(ex.emp)));
-    if (!it && !outro) { await anotaEm(p, o, texto, hoje, null, guardado); return envia(p.telefone, "Anotei isso também. Só não entendi *quando* você volta nele. Pode ser _7 dias_, _sexta_, _15/01_, _6 meses_. Ou *nada*."); }
-    delete c.aguarda; delete c.obra; delete c.depoisAvanca; delete c.sug; // mudou de assunto: segue para o comando
-    if (seguir) { c.i = (c.i || 0) + 1; delete c.atual; }
+    // pediu outra coisa (orçamento, proposta, PDF, pergunta) ou disse que não volta: não fica repetindo a pergunta da data
+    const nt = L.norm(texto), semVolta = /\b(nao volto|nao vou voltar|nao e voltar|nao quero voltar|nao e pra voltar|nao e para voltar|sem data|sem retorno)\b/.test(nt);
+    const pedeAlgo = L.naoEhCliente(texto) === "pedido" || /\b(orcamento|proposta|pdf|roteiro|relatorio|treino|cotacao)\b/.test(nt) || /\b(preciso|quero|faz|faca|monta|monte|gera|gere|cria|crie)\b.{0,40}\b(mandar|enviar|mensagem|e-?mail|documento)\b/.test(nt);
+    const insistiu = (c.naoEnt || 0) >= 1;
+    if (!it && !outro && (pedeAlgo || semVolta || insistiu)) {
+      const resto = semVolta ? nt.replace(/\b(nao volto|nao vou voltar|nao e voltar nele|nao e voltar|nao quero voltar|nao e pra voltar|nao e para voltar|sem data|sem retorno)\b/g, "").replace(/[^a-z0-9]/g, "") : "x";
+      c.ultima = o.id; delete c.naoEnt;
+      if (!resto) { await registra(p.id, o.id, "baba", "acao", "Sem próximo passo, por decisão do vendedor"); await envia(p.telefone, `Tudo bem. *${o.emp}* fica guardado, sem data para voltar.`); return fecha(); }
+      delete c.aguarda; delete c.obra; delete c.depoisAvanca; delete c.sug;
+      if (seguir) { c.i = (c.i || 0) + 1; delete c.atual; }
+      await salvaConversa(p);
+    } else
+    if (!it && !outro) { c.naoEnt = (c.naoEnt || 0) + 1; await salvaConversa(p); await anotaEm(p, o, texto, hoje, null, guardado); return envia(p.telefone, "Anotei isso também. Só não entendi *quando* você volta nele. Pode ser _7 dias_, _sexta_, _15/01_, _6 meses_. Ou *nada*."); }
+    else { delete c.aguarda; delete c.obra; delete c.depoisAvanca; delete c.sug; delete c.naoEnt; // mudou de assunto: segue para o comando
+    if (seguir) { c.i = (c.i || 0) + 1; delete c.atual; } }
   }
 
   if (it === "ajuda") return envia(p.telefone, L.AJUDA);
