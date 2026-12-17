@@ -76,7 +76,7 @@ async function ramoDoTel(tel: string): Promise<L.Ramo | null> {
 }
 async function envia(tel: string, texto: string, botoes?: Botao[]) {
   if (await estaBloqueado(tel)) return;
-  texto = L.falaDoRamo(texto, await ramoDoTel(tel)); // robô de outra empresa ou número barrado: a Babá não fala com ele
+  texto = L.falaDoRamo(texto, await ramoDoTel(tel)).replace(/\*\*([^*\n]+)\*\*/g, "*$1*"); // robô de outra empresa ou número barrado: a Babá não fala com ele
   if (USA_ZAPI) {
     const completo = botoes && botoes.length && DICA[botoes[0][0]] ? texto + "\n\n" + DICA[botoes[0][0]] : texto;
     const r = await chamaZapi(tel, completo);
