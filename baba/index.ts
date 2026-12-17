@@ -2137,6 +2137,11 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
     if (!oC) return envia(p.telefone, "Com qual cliente é esse contrato? Me diga o nome. Se ele ainda não está na sua lista, me conte dele primeiro que eu cadastro.");
     return registraContrato(p, oC, { valor, meses, descricao: md ? md[1].trim() : null, renova: null }, texto, hoje);
   }
+  // pediu para MONTAR orçamento ou proposta, dito de forma direta: vai para o rascunho, sem depender da inteligência
+  if (!c.aguarda && /\b(orcamento|proposta|cotacao)\b/.test(n0) && /\b(preciso|quero|queria|faz|faca|fazer|monta|monte|montar|gera|gere|gerar|cria|crie|criar|prepara|prepare|preparar|elabora|elabore|manda|mande|mandar|enviar|pdf)\b/.test(n0) && !/\b(mandei|enviei|passei|entreguei|fiz|ja fiz|recebeu|recebi|aprovou|aprovaram|recusou|achou|falou|disse)\b/.test(n0) && !/\?/.test(texto)) {
+    const idP = L.obraCitada(texto, await listaObras(p.id)) || (c.atual && !c.pausada ? c.atual : null) || c.ultima || null, oP = idP ? await obra(idP, p.id) : null;
+    return oP ? rascunhoProposta(p, oP, texto, hoje) : envia(p.telefone, "Para qual cliente é a proposta? Me diga o nome dele. Se ele ainda não está na sua lista, me conte dele primeiro que eu cadastro.");
+  }
   if (/\brelatorio\b/.test(n0) && /\b(semana|semanal|mes|mensal)\b/.test(n0) && !["prop_pdf", "treino"].includes(c.aguarda)) { // relatório em PDF da semana ou do mês: não precisa de inteligência
     const mesDito = MES_NOME.findIndex((m) => new RegExp("\\b" + L.norm(m) + "\\b").test(n0)), passado = /\b(mes passado|ultimo mes)\b/.test(n0) || (mesDito >= 0 && mesDito + 1 !== +hoje.slice(5, 7));
     const mesAlvo = mesDito >= 0 && passado ? `${mesDito + 1 > +hoje.slice(5, 7) ? +hoje.slice(0, 4) - 1 : hoje.slice(0, 4)}-${String(mesDito + 1).padStart(2, "0")}` : passado ? L.somaMeses(hoje.slice(0, 8) + "01", -1).slice(0, 7) : undefined;
