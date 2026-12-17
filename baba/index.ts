@@ -2138,8 +2138,9 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
     return registraContrato(p, oC, { valor, meses, descricao: md ? md[1].trim() : null, renova: null }, texto, hoje);
   }
   // pediu para MONTAR orçamento ou proposta, dito de forma direta: vai para o rascunho, sem depender da inteligência
-  if (!c.aguarda && /\b(orcamento|proposta|cotacao)\b/.test(n0) && /\b(preciso|quero|queria|faz|faca|fazer|monta|monte|montar|gera|gere|gerar|cria|crie|criar|prepara|prepare|preparar|elabora|elabore|manda|mande|mandar|enviar|pdf)\b/.test(n0) && !/\b(mandei|enviei|passei|entreguei|fiz|ja fiz|recebeu|recebi|aprovou|aprovaram|recusou|achou|falou|disse)\b/.test(n0) && !/\?/.test(texto)) {
-    const idP = L.obraCitada(texto, await listaObras(p.id)) || (c.atual && !c.pausada ? c.atual : null) || c.ultima || null, oP = idP ? await obra(idP, p.id) : null;
+  if ((!c.aguarda || c.aguarda === "proximo" || c.aguarda === "tri") && /\b(orcamento|proposta|cotacao)\b/.test(n0) && /\b(preciso|quero|queria|faz|faca|fazer|monta|monte|montar|gera|gere|gerar|cria|crie|criar|prepara|prepare|preparar|elabora|elabore|manda|mande|mandar|enviar|pdf)\b/.test(n0) && !/\b(mandei|enviei|passei|entreguei|fiz|ja fiz|recebeu|recebi|aprovou|aprovaram|recusou|achou|falou|disse)\b/.test(n0) && !/\?/.test(texto)) {
+    const idP = L.obraCitada(texto, await listaObras(p.id)) || (c.aguarda && c.obra ? c.obra : null) || (c.atual && !c.pausada ? c.atual : null) || c.ultima || null, oP = idP ? await obra(idP, p.id) : null;
+    if (c.aguarda) { delete c.aguarda; delete c.obra; delete c.depoisAvanca; delete c.sug; delete c.naoEnt; delete c.tri; await salvaConversa(p); } // estava esperando a data de volta: a proposta vem primeiro
     return oP ? rascunhoProposta(p, oP, texto, hoje) : envia(p.telefone, "Para qual cliente é a proposta? Me diga o nome dele. Se ele ainda não está na sua lista, me conte dele primeiro que eu cadastro.");
   }
   if (/\brelatorio\b/.test(n0) && /\b(semana|semanal|mes|mensal)\b/.test(n0) && !["prop_pdf", "treino"].includes(c.aguarda)) { // relatório em PDF da semana ou do mês: não precisa de inteligência
