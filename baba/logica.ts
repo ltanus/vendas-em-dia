@@ -386,7 +386,7 @@ export function extraiAnotacao(texto: string): { emp: string; cont: string | nul
   return { emp, cont: c ? c[1] : null, tel, bai };
 }
 
-const GENERICAS = /\b(construtora|construcoes|construcao|engenharia|eng|incorporadora|incorporacao|incorporacoes|empreendimentos|empreendimento|obra|obras|residencial|residence|edificio|ed|grupo|ltda|spe|da|de|do|e)\b/g;
+const GENERICAS = /\b(construtora|construcoes|construcao|engenharia|eng|incorporadora|incorporacao|incorporacoes|empreendimentos|empreendimento|obra|obras|residencial|residence|edificio|ed|grupo|ltda|spe|loja|lojas|acabamentos|acabamento|materiais|material|deposito|comercial|comercio|casa|center|home|distribuidora|revenda|condominio|cond|da|de|do|e)\b/g;
 const limpo = (x: string) => norm(x).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 /** Acha, entre as obras do vendedor, uma citada no texto (para anotar nela em vez de criar outra).
  *  Vale o nome inteiro ou o nome sem as palavras genéricas ("Construtora Alfa" casa com "alfa pediu amostra").
