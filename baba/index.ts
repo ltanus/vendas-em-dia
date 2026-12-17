@@ -1106,7 +1106,7 @@ async function pedidoDoPainel(req: Request, corpo: any): Promise<Response> {
 }
 function objecaoTexto(p: Perfil, texto: string, o: L.Obra | null, hoje: string): Promise<string | null> {
   return claudeTexto(`Você ajuda um vendedor a responder uma objeção do cliente. Dê 3 respostas possíveis, numeradas, cada uma com no máximo 2 frases, prontas para ele falar ou mandar. Elas devem ser diferentes entre si (por exemplo: mostrar valor, fazer uma pergunta para entender, propor um próximo passo pequeno). Não invente preço, prazo nem condição que ele não citou. Termine com uma linha de incentivo curta. ${TOM}`,
-    [{ type: "text", text: `Vendedor vende: ${p.vende || "materiais de construção"}.\nO que ele contou: ${texto}\n${o ? "\nCliente:\n" + dossie(o, hoje) : ""}` }], undefined, 1800);
+    [{ type: "text", text: `${quemVende(p)}\nUse o produto e o tipo de cliente DELE: não cite produto, obra nem situação que não esteja no que ele vende, no que ele contou ou na ficha do cliente. Se não souber o produto, fale de "a solução" ou "o material", sem inventar.\nO que ele contou: ${texto}\n${o ? "\nCliente:\n" + dossie(o, hoje) : ""}` }], undefined, 1800);
 }
 async function objecao(p: Perfil, texto: string, o: L.Obra | null, hoje: string) {
   const t = await objecaoTexto(p, texto, o, hoje);
@@ -1863,7 +1863,7 @@ tipo:
 - "lembrete": pediu para ser lembrado em uma HORA específica ("me lembra às 14h de ligar pro Marcos", "amanhã 9h tenho reunião na Agmar, me avisa"). Ponha em "hora" a data e hora no formato AAAA-MM-DDTHH:MM (horário de Brasília, calculado a partir de agora) e em "lembrar" o que lembrar, em poucas palavras. Sem hora do dia, não é lembrete: é "anotacao" com "quando".
 - "consulta": perguntou sobre um cliente específico (telefone, histórico, situação). Ponha o cliente.
 - "pergunta": perguntou sobre a própria agenda ou sobre como usar a Babá. Responda em "resposta" usando só os dados do contexto.
-- "conversa": cumprimento, agradecimento, desabafo ou assunto fora de vendas. Em "resposta", responda curto, com carinho de mãe, animando ele a vender; se for assunto fora de vendas, diga com gentileza que você cuida só da agenda de vendas dele.
+- "conversa": cumprimento, agradecimento, desabafo ou assunto fora de vendas. Em "resposta", responda curto e com carinho. Quando ele agradece, cumprimenta ou comemora, só retribua e anime: NÃO cite a meta, NÃO diga quantos contatos faltam e NÃO mande ele trabalhar ("pegar o telefone", "bora atrás dos contatos"). Cobrança tem hora certa e não é essa. Se for assunto fora de vendas, diga com gentileza que você cuida só da agenda de vendas dele.
 
 cliente: o nome EXATO (só a parte antes dos colchetes) de um cliente da lista do contexto, quando ele falou de um deles, mesmo por apelido, pelo nome do contato ou pelo bairro. Se houver uma tarefa aberta e ele disser "ele", "esse", "o cara", é o cliente da tarefa. null se for cliente novo ou nenhum.
 quando: data AAAA-MM-DD se ele disse quando fazer ou voltar (calcule a partir de hoje). null se não disse.
@@ -2051,6 +2051,22 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
   (p as any).falado = ehMidia ? texto : null;
   let forcado: string | null = null, extraObra: { entrega: string | null; unidades: number | null } | null = null, tipoIA: string | null = null;
 
+  { // primeira linha só diz que fez ("Já visitei"), e o resto é outro assunto: dá baixa na única tarefa pendente e segue
+    const ls = texto.split(/\n+/).map((x) => x.trim()).filter(Boolean);
+    if (!c.aguarda && (!c.atual || c.pausada) && ls.length >= 2 && /^(ja |sim,? )?(ja )?(visitei|fui|fui la|fiz|liguei|mandei|falei|passei la|feito|ja fiz|ja foi)( ja| sim| hoje| la)?$/.test(L.norm(ls[0]).replace(/[.!,]+$/g, ""))) {
+      const { data: pend } = await db.from("obras").select("id").eq("dono", p.id).is("apagada_em", null).not("prox", "is", null).lte("prox", hoje).limit(3);
+      if ((pend as any[])?.length === 1) {
+        const o1 = await obra((pend as any[])[0].id, p.id);
+        if (o1) {
+          const k = L.acaoDe(o1), nova = dia(p, L.somaDias(hoje, 7)), passo = o1.tel ? "mensagem" : "visita", campos: Record<string, unknown> = { ult: hoje, prox: nova, acao: passo, tentativas: 0, adiamentos: 0 };
+          if ((o1.st || "Prospecção") === "Prospecção") campos.st = "Contato feito";
+          await altera(p, o1, campos, `Feito: ${L.ACOES[k]}. Próximo passo: ${L.ACOES[passo].toLowerCase()} em ${L.br(nova)}`, hoje);
+          await envia(p.telefone, `Dei baixa: *${L.ACOES[k].toLowerCase()} · ${o1.emp}*, feito. Volto nele ${L.dataFalada(nova, hoje)}; se for outra data, me diga.`);
+          texto = ls.slice(1).join("\n");
+        }
+      }
+    }
+  }
   let n0 = L.norm(texto).replace(/[.!]+$/g, "");
   // treino em andamento: tudo o que ele disser é fala para o comprador
   if (c.aguarda === "treino") return treinoTurno(p, texto, n0, hoje);
