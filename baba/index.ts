@@ -741,6 +741,7 @@ async function anotacao(p: Perfil, texto: string, hoje: string, midia?: Midia | 
       cv.aguarda = "motivo"; cv.obra = u.id; await salvaConversa(p);
       return envia(p.telefone, `Que pena. É sobre *${u.emp}*? Se for, me diga o motivo em poucas palavras (_preço_, _comprou de outro_, _sem interesse_). Se for outro cliente, me diga o nome.`);
     }
+    if (L.relatoSemNome(texto)) return envia(p.telefone, "De qual cliente você está falando? Me diga o nome junto, por exemplo: _visitei a Vulcano_ ou _a Vulcano disse que está caro_.");
     const nc = L.naoEhCliente(texto);
     if (nc === "prazo") return envia(p.telefone, "Para qual cliente é esse prazo? Me diga o nome junto, por exemplo: _Depósito Portela em 7 dias_.");
     if (nc === "pedido") {
@@ -803,12 +804,13 @@ async function recupera(p: Perfil, texto: string, hoje: string) {
 
 /** Texto com o link de entrada do painel e a explicação de como o acesso funciona. */
 async function textoPainel(id: string, primeira = false): Promise<string | null> {
-  const { data: u } = await db.auth.admin.getUserById(id);
-  const email = u?.user?.email;
-  const { data, error } = email ? await db.auth.admin.generateLink({ type: "magiclink", email }) : { data: null, error: true } as any;
-  const token = data?.properties?.hashed_token;
-  if (error || !token) return null;
-  return `${primeira ? "Você também tem um *painel* para ver tudo na tela grande (celular ou computador): suas tarefas de hoje, todos os clientes, o funil e o mapa." : "Aqui está o seu *painel*, com as tarefas de hoje, todos os clientes, o funil e o mapa."}\n\nPara entrar, toque neste link:\n${SITE}?t=${token}\n\n*Como funciona o acesso*\n• Não tem usuário nem senha. O link já é a sua entrada.\n• Ele vale por 1 hora e abre uma vez só. É pessoal: não passe para ninguém.\n• *No computador:* abra ${SITE} no navegador e digite o número do seu celular. Eu te mando aqui um código de 6 dígitos para entrar.\n• Para entrar de novo pelo celular, é só me escrever *painel*.`;
+  // chave própria do link: vale 30 dias e abre quantas vezes ele quiser (só o hash fica guardado)
+  const token = [...crypto.getRandomValues(new Uint8Array(24))].map((v) => v.toString(16).padStart(2, "0")).join("");
+  const hb = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)), hash = [...new Uint8Array(hb)].map((v) => v.toString(16).padStart(2, "0")).join("");
+  await db.from("painel_chaves").delete().eq("dono", id).lt("expira", new Date().toISOString());
+  const { error } = await db.from("painel_chaves").insert({ hash, dono: id, expira: new Date(Date.now() + 30 * 864e5).toISOString() });
+  if (error) return null;
+  return `${primeira ? "Você também tem um *painel* para ver tudo na tela grande (celular ou computador): suas tarefas de hoje, todos os clientes, o funil e o mapa." : "Aqui está o seu *painel*, com as tarefas de hoje, todos os clientes, o funil e o mapa."}\n\nPara entrar, toque neste link:\n${SITE}?k=${token}\n\n*Como funciona o acesso*\n• Não tem usuário nem senha. O link já é a sua entrada.\n• Ele vale por 30 dias e você pode abrir quantas vezes quiser. É pessoal: não passe para ninguém.\n• *No computador:* abra ${SITE} no navegador e digite o número do seu celular. Eu te mando aqui um código de 6 dígitos para entrar.\n• Para entrar de novo pelo celular, é só me escrever *painel*.`;
 }
 // A Babá apresenta as coisas aos poucos, conforme a pessoa conversa: primeiro o painel, depois as obras.
 const PAINEL_APOS = 8, OBRAS_APOS = 15, GASTOS_APOS = 25;
@@ -842,10 +844,10 @@ async function enviaLink(tel: string, texto: string, url: string, titulo: string
   await db.from("wa_mensagens").insert({ telefone: tel, direcao: "saida", tipo: "texto", corpo: completo, enviada: r.ok, erro: r.erro ?? null });
 }
 async function linkDoPainel(p: { id: string; telefone: string }) {
-  const t = await textoPainel(p.id), m = t ? t.match(/https?:\/\/\S+\?t=\S+/) : null;
+  const t = await textoPainel(p.id), m = t ? t.match(/https?:\/\/\S+\?k=\S+/) : null;
   await db.from("perfis").update({ painel_avisado: L.hojeSP() }).eq("id", p.id);
   if (!m) return envia(p.telefone, "Não consegui abrir o painel agora. Tenta de novo daqui a pouco.");
-  return enviaLink(p.telefone, "Seu *painel* está aqui: tarefas de hoje, clientes, funil, mapa e vendas. Abre no celular como um aplicativo.\n\nO link é pessoal, vale por 1 hora e abre uma vez só. Para abrir de novo, é só me escrever *painel*.\n\nToque para abrir:", m[0], "Babá de Vendas · seu painel", "Tarefas de hoje, clientes, funil, mapa e vendas");
+  return enviaLink(p.telefone, "Seu *painel* está aqui: tarefas de hoje, clientes, funil, mapa e vendas. Abre no celular como um aplicativo.\n\nO link é pessoal e vale por 30 dias: pode abrir por ele quantas vezes quiser. Não repasse para ninguém.\n\nToque para abrir:", m[0], "Babá de Vendas · seu painel", "Tarefas de hoje, clientes, funil, mapa e vendas");
 }
 
 // ---------- habilidades: a Babá usando a IA e a internet para o vendedor chegar mais preparado
@@ -2080,19 +2082,43 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
   (p as any).falado = ehMidia ? texto : null;
   let forcado: string | null = null, extraObra: { entrega: string | null; unidades: number | null } | null = null, tipoIA: string | null = null;
 
-  { // primeira linha só diz que fez ("Já visitei"), e o resto é outro assunto: dá baixa na única tarefa pendente e segue
-    const ls = texto.split(/\n+/).map((x) => x.trim()).filter(Boolean);
-    if (!c.aguarda && (!c.atual || c.pausada) && ls.length >= 2 && /^(ja |sim,? )?(ja )?(visitei|fui|fui la|fiz|liguei|mandei|falei|passei la|feito|ja fiz|ja foi)( ja| sim| hoje| la)?$/.test(L.norm(ls[0]).replace(/[.!,]+$/g, ""))) {
-      const { data: pend } = await db.from("obras").select("id").eq("dono", p.id).is("apagada_em", null).not("prox", "is", null).lte("prox", hoje).limit(3);
-      if ((pend as any[])?.length === 1) {
-        const o1 = await obra((pend as any[])[0].id, p.id);
-        if (o1) {
-          const k = L.acaoDe(o1), nova = dia(p, L.somaDias(hoje, 7)), passo = o1.tel ? "mensagem" : "visita", campos: Record<string, unknown> = { ult: hoje, prox: nova, acao: passo, tentativas: 0, adiamentos: 0 };
-          if ((o1.st || "Prospecção") === "Prospecção") campos.st = "Contato feito";
-          await altera(p, o1, campos, `Feito: ${L.ACOES[k]}. Próximo passo: ${L.ACOES[passo].toLowerCase()} em ${L.br(nova)}`, hoje);
-          await envia(p.telefone, `Dei baixa: *${L.ACOES[k].toLowerCase()} · ${o1.emp}*, feito. Volto nele ${L.dataFalada(nova, hoje)}; se for outra data, me diga.`);
-          texto = ls.slice(1).join("\n");
-        }
+  { // "Já visitei", "Já visitei e fechei pedido": conta o que fez sem dizer de quem. Vale para a única tarefa pendente; nunca vira cliente novo.
+    const ls = texto.split(/\n+/).map((x) => x.trim()).filter(Boolean), rel = ls.length ? L.relatoSemNome(ls[0]) : null;
+    const livre = !c.aguarda || c.aguarda === "venda_valor";
+    if ((rel === "fez" || rel === "ganho") && c.atual && !c.pausada && !c.aguarda && ls.length === 1) { if (rel === "fez") it = "feito"; }
+    else if ((rel === "fez" || rel === "ganho") && livre && (!c.atual || c.pausada)) {
+      const { data: pend } = await db.from("obras").select("id").eq("dono", p.id).is("apagada_em", null).eq("pessoal", false).not("prox", "is", null).lte("prox", hoje).limit(3);
+      const o1 = (pend as any[])?.length === 1 ? await obra((pend as any[])[0].id, p.id) : null;
+      if (o1 && rel === "ganho" && ls.length === 1) { if (c.aguarda) { delete c.aguarda; delete c.venda; } return ganhou(p, o1, texto, hoje); }
+      if (o1) {
+        const k = L.acaoDe(o1), nova = dia(p, L.somaDias(hoje, 7)), passo = o1.tel ? "mensagem" : "visita", campos: Record<string, unknown> = { ult: hoje, prox: nova, acao: passo, tentativas: 0, adiamentos: 0 };
+        if ((o1.st || "Prospecção") === "Prospecção") campos.st = "Contato feito";
+        await altera(p, o1, campos, `Feito: ${L.ACOES[k]}. Próximo passo: ${L.ACOES[passo].toLowerCase()} em ${L.br(nova)}`, hoje);
+        c.ultima = o1.id; await salvaConversa(p);
+        await envia(p.telefone, `Dei baixa: *${L.ACOES[k].toLowerCase()} · ${o1.emp}*, feito. Volto nele ${L.dataFalada(nova, hoje)}; se for outra data, me diga.`);
+        if (ls.length === 1) return;
+        texto = ls.slice(1).join("\n");
+      } else if (ls.length === 1) {
+        return envia(p.telefone, (pend as any[])?.length ? "Boa! De qual cliente você está falando? Você tem mais de uma tarefa aberta. Me diga o nome junto, por exemplo: _visitei a Vulcano_." : "Boa! De qual cliente você está falando? Me diga o nome junto, por exemplo: _visitei a Vulcano_.");
+      }
+    }
+    // contou o que o cliente respondeu ("disse que está caro"), sem nome: é pedido de resposta para a objeção, não cliente novo
+    if (L.relatoSemNome(texto) === "objecao" && (livre || c.aguarda === "proximo") && !L.obraCitada(texto, await listaObras(p.id))) {
+      const idO = (c.atual && !c.pausada ? c.atual : null) || (c.aguarda === "proximo" ? c.obra : null) || c.ultima || null, oO = idO ? await obra(idO, p.id) : null;
+      if (oO) await registra(p.id, oO.id, "vendedor", "nota", texto);
+      return objecao(p, texto, oO, hoje);
+    }
+    // fechou com dois clientes na mesma frase ("fechamos com CNR e Comercial Martins")
+    const m2 = !c.aguarda && L.resultado(texto) === "ganho" && !/\n/.test(texto.trim()) ? texto.trim().replace(/[.!]+$/, "").match(/\b(?:com|para|pra|pro)\s+(?:a |o |as |os )?(.{2,60}?)\s+e\s+(?:a |o |com a |com o |com )?(.{2,60})$/i) : null;
+    if (m2) {
+      const lista = await listaObras(p.id), id1 = L.obraCitada(m2[1], lista), id2 = L.obraCitada(m2[2], lista), o1 = id1 ? await obra(id1, p.id) : null;
+      const junto = o1 ? L.norm(o1.emp).includes(L.norm(m2[2]).split(/\s+/)[0]) : true; // "Santos e Ramos" é um cliente só
+      if (o1 && !junto && id2 !== id1) {
+        const o2 = id2 ? await obra(id2, p.id) : null;
+        if (o2) await ganhou(p, o2, texto.replace(/\d/g, ""), hoje);
+        await ganhou(p, o1, texto, hoje);
+        if (!o2) await envia(p.telefone, `Você falou também de *${m2[2].trim()}*, que ainda não está na sua lista. Para eu registrar essa venda, me diga assim: _fechamos com ${m2[2].trim()}_.`);
+        return;
       }
     }
   }
@@ -2575,14 +2601,16 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
     if (!o) return fecha();
     if (c.sug && (it === "comecar" || SIM.test(n0))) { await aplicaSugestao(p, o, hoje); return fecha(); }
     if (it === "nada" || it === "cancelar") { await registra(p.id, o.id, "baba", "acao", "Sem próximo passo, por decisão do vendedor"); await envia(p.telefone, `Tudo bem. *${o.emp}* fica guardado, sem data para voltar.`); return fecha(); }
-    if (await aplicaProximoPasso(p, o, texto, hoje)) return fecha();
+    const citOutro = L.obraCitada(texto, await listaObras(p.id)), deOutro = !!citOutro && citOutro !== o.id; // falou de outro cliente que já existe: a data dita é dele, não deste
+    if (!deOutro && (await aplicaProximoPasso(p, o, texto, hoje))) return fecha();
     if (it === "pausa") { c.pausada = true; delete c.aguarda; delete c.obra; if (seguir) c.i = (c.i || 0) + 1; delete c.atual; delete c.depoisAvanca; await salvaConversa(p); return envia(p.telefone, "Parei aqui. Quando quiser voltar, diga *continuar*."); }
     const ex = L.extraiAnotacao(texto), outro = !!ex.emp && ex.emp.length < texto.length - 5 && !L.norm(texto).includes(L.norm(o.emp || "###")) && (!!ex.tel || /\b(falo com|bairro|contato e|responsavel)\b/.test(L.norm(texto)) || /^(construtora|incorporadora|obra|edificio|residencial|condominio|engenharia)\b/.test(L.norm(ex.emp)));
     // pediu outra coisa (orçamento, proposta, PDF, pergunta) ou disse que não volta: não fica repetindo a pergunta da data
     const nt = L.norm(texto), semVolta = /\b(nao volto|nao vou voltar|nao e voltar|nao quero voltar|nao e pra voltar|nao e para voltar|sem data|sem retorno)\b/.test(nt);
     const pedeAlgo = L.naoEhCliente(texto) === "pedido" || /\b(orcamento|proposta|pdf|roteiro|relatorio|treino|cotacao)\b/.test(nt) || /\b(preciso|quero|faz|faca|monta|monte|gera|gere|cria|crie)\b.{0,40}\b(mandar|enviar|mensagem|e-?mail|documento)\b/.test(nt);
     const insistiu = (c.naoEnt || 0) >= 1;
-    if (!it && !outro && (pedeAlgo || semVolta || insistiu)) {
+    if (deOutro) { delete c.aguarda; delete c.obra; delete c.depoisAvanca; delete c.sug; delete c.naoEnt; if (seguir) { c.i = (c.i || 0) + 1; delete c.atual; } await salvaConversa(p); }
+    else if (!it && !outro && (pedeAlgo || semVolta || insistiu)) {
       const resto = semVolta ? nt.replace(/\b(nao volto|nao vou voltar|nao e voltar nele|nao e voltar|nao quero voltar|nao e pra voltar|nao e para voltar|sem data|sem retorno)\b/g, "").replace(/[^a-z0-9]/g, "") : "x";
       c.ultima = o.id; delete c.naoEnt;
       if (!resto) { await registra(p.id, o.id, "baba", "acao", "Sem próximo passo, por decisão do vendedor"); await envia(p.telefone, `Tudo bem. *${o.emp}* fica guardado, sem data para voltar.`); return fecha(); }
@@ -2949,6 +2977,21 @@ async function codigoConfere(corpo: any) {
   return responde({ ok: true, t });
 }
 
+/** Link do painel enviado pelo WhatsApp: confere a chave (30 dias) e devolve uma entrada de uso único para o painel abrir a sessão. */
+async function chaveConfere(corpo: any) {
+  const k = String(corpo.k || "");
+  if (!/^[0-9a-f]{48}$/.test(k)) return responde({ ok: false, erro: "chave" });
+  const { data: c } = await db.from("painel_chaves").select("hash,dono,usos").eq("hash", await sha(k)).gt("expira", new Date().toISOString()).maybeSingle();
+  if (!c) return responde({ ok: false, erro: "vencido" });
+  const { data: u } = await db.auth.admin.getUserById(c.dono);
+  const email = u?.user?.email;
+  const { data, error } = email ? await db.auth.admin.generateLink({ type: "magiclink", email }) : { data: null, error: true } as any;
+  const t = data?.properties?.hashed_token;
+  if (error || !t) return responde({ ok: false, erro: "falha" });
+  await db.from("painel_chaves").update({ usos: (c.usos || 0) + 1, usado_em: new Date().toISOString() }).eq("hash", c.hash);
+  return responde({ ok: true, t });
+}
+
 Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
@@ -2964,6 +3007,7 @@ Deno.serve(async (req: Request) => {
 
   if (corpo.acao === "codigo_pedir") return codigoPedir(corpo).catch(() => responde({ ok: false, erro: "falha" }));
   if (corpo.acao === "codigo_confere") return codigoConfere(corpo).catch(() => responde({ ok: false, erro: "falha" }));
+  if (corpo.acao === "chave_confere") return chaveConfere(corpo).catch(() => responde({ ok: false, erro: "falha" }));
   if (corpo.acao === "painel") return pedidoDoPainel(req, corpo).catch((e) => { console.error("pedido do painel", e); return responde({ ok: false, erro: "falha" }); });
 
   const interno = req.headers.get("x-interno");

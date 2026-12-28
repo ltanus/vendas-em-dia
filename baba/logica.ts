@@ -784,6 +784,18 @@ export function naoEhCliente(texto: string): "pedido" | "prazo" | null {
   if (/\b(me (mande|manda|envie|envia|passe|passa|mostre|mostra|diga|fala|fale)|por favor)\b/.test(t) && !/\b(telefone|whatsapp|\d{4})\b/.test(t) && t.split(/\s+/).length <= 14) return "pedido";
   return null;
 }
+/** Frase curta que conta o que ele fez, que fechou ou o que o cliente respondeu, SEM dizer o nome de ninguém.
+ *  Nunca vira cliente novo: "já visitei", "já visitei e fechei pedido", "disse que está caro". */
+export function relatoSemNome(texto: string): "fez" | "ganho" | "objecao" | null {
+  const t = norm(texto).replace(/[.!,]+$/g, "").trim();
+  if (!t || t.split(/\s+/).length > 12) return null;
+  const FEZ = "(ja )?(visitei|fui la|fui|fiz|liguei|mandei|falei|passei la|passei|estive la|feito|ja foi)( ja| sim| hoje| la| agora| ontem)?";
+  if (new RegExp("^(sim,? |ok,? )?" + FEZ + "$").test(t)) return "fez";
+  if (new RegExp("^(sim,? |ok,? )?" + FEZ + " e (ja )?(fechei|fechamos|vendi|vendemos|tirei|peguei)( o| um| a)?( pedido| venda| negocio)?$").test(t)) return "ganho";
+  const OBJ = /\b(caro|cara|preco|ja tem fornecedor|outro fornecedor|tem fornecedor|vai pensar|vao pensar|sem verba|sem dinheiro|por e-?mail|sem interesse|nao tem interesse|nao precisa|esta sem tempo|depois ve)\b/;
+  if (OBJ.test(t) && (/^(mas )?(ja estou .{0,40} mas )?((ele|ela|eles|o cliente|a cliente|cliente|o comprador|por telefone ele|por telefone) )?(me )?(disse|falou|respondeu|achou|acha|diz|fala|disseram|falaram)\b/.test(t) || /^(esta|ta|achou|ficou) (muito )?(caro|cara)$/.test(t))) return "objecao";
+  return null;
+}
 /** Texto que a fonte padrão do PDF consegue escrever (Latin-1): troca aspas e traços tipográficos e tira o resto. */
 export const paraPdf = (t: unknown) => String(t ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/•/g, "-").replace(/…/g, "...").replace(/\s+/g, " ").replace(/[^\x20-\x7E\xA0-\xFF]/g, "").trim();
 export function resumoProp(emp: string, d: { itens: ItemProp[]; pagamento?: string | null; entrega?: string | null; validade?: number | null; obs?: string | null; desconto?: Desc | null; frete?: number | null }): string {
