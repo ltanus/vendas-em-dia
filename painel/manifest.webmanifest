@@ -1,0 +1,16 @@
+{
+  "name": "Babá de Vendas",
+  "short_name": "Babá",
+  "description": "Suas tarefas, clientes, funil e vendas, direto do WhatsApp.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F7F5F2",
+  "theme_color": "#F7F5F2",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

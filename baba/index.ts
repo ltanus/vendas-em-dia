@@ -827,10 +827,25 @@ async function apresentaPainel(id: string, tel: string) {
   const tp = await textoPainel(id, true);
   if (tp) await envia(tel, "Agora que a gente já conversou um pouco, deixa eu te mostrar mais uma coisa.\n\n" + tp);
 }
+/** Manda o painel como um cartão com imagem (toque e abre), do jeito de um aplicativo. Se o cartão falhar, vai o texto simples. */
+async function enviaLink(tel: string, texto: string, url: string, titulo: string, descricao: string) {
+  if (await estaBloqueado(tel)) return;
+  const completo = `${texto}\n\n${url}`;
+  let r: { ok: boolean; erro?: string } = { ok: false, erro: "ensaio: número de teste, nada foi enviado" };
+  if (USA_ZAPI && !DE_ENSAIO(tel) && ZAPI) {
+    try {
+      const f = await fetch(ZAPI + "/send-link", { method: "POST", headers: { ...(env("ZAPI_CLIENT_TOKEN") ? { "Client-Token": env("ZAPI_CLIENT_TOKEN") } : {}), "Content-Type": "application/json" }, body: JSON.stringify({ phone: tel, message: completo, image: SITE + "capa.jpg", linkUrl: url, title: titulo, linkDescription: descricao }) });
+      r = f.ok ? { ok: true } : { ok: false, erro: (await f.text()).slice(0, 500) };
+    } catch (e) { r = { ok: false, erro: String(e).slice(0, 300) }; }
+    if (!r.ok) r = await chamaZapi(tel, completo);
+  }
+  await db.from("wa_mensagens").insert({ telefone: tel, direcao: "saida", tipo: "texto", corpo: completo, enviada: r.ok, erro: r.erro ?? null });
+}
 async function linkDoPainel(p: { id: string; telefone: string }) {
-  const t = await textoPainel(p.id);
+  const t = await textoPainel(p.id), m = t ? t.match(/https?:\/\/\S+\?t=\S+/) : null;
   await db.from("perfis").update({ painel_avisado: L.hojeSP() }).eq("id", p.id);
-  return envia(p.telefone, t || "Não consegui abrir o painel agora. Tenta de novo daqui a pouco.");
+  if (!m) return envia(p.telefone, "Não consegui abrir o painel agora. Tenta de novo daqui a pouco.");
+  return enviaLink(p.telefone, "Seu *painel* está aqui: tarefas de hoje, clientes, funil, mapa e vendas. Abre no celular como um aplicativo.\n\nO link é pessoal, vale por 1 hora e abre uma vez só. Para abrir de novo, é só me escrever *painel*.\n\nToque para abrir:", m[0], "Babá de Vendas · seu painel", "Tarefas de hoje, clientes, funil, mapa e vendas");
 }
 
 // ---------- habilidades: a Babá usando a IA e a internet para o vendedor chegar mais preparado
