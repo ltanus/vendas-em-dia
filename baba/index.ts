@@ -133,6 +133,8 @@ async function parados(dono: string): Promise<L.Obra[]> {
 const salvaConversa = (p: Perfil) => db.from("perfis").update({ conversa: p.conversa }).eq("id", p.id);
 
 /** Linha no registro permanente. */
+/** Dias em que a Babá chama o vendedor. De férias (até a véspera de ferias_ate), nenhum. */
+const diasDe = (p: any, hoje: string): number[] => (p?.ferias_ate && hoje < String(p.ferias_ate) ? [] : p?.dias_trabalho || [1, 2, 3, 4, 5]);
 async function registra(dono: string, obraId: string | null, origem: "vendedor" | "baba", tipo: string, texto: string | null, midia?: Midia | null) {
   await db.from("eventos").insert({ dono, obra: obraId, origem, tipo, texto: texto ? texto.slice(0, 4000) : null, midia_caminho: midia?.caminho ?? null, midia_tipo: midia?.tipo ?? null });
 }
@@ -1626,13 +1628,13 @@ async function avisaObrasPublicas(agoraForcada?: string, so?: string) {
   const { data: fs } = await db.from("fontes_publicas").select("fonte,concluido_em").not("concluido_em", "is", null);
   const hoje = L.hojeSP(), agora = agoraForcada || L.horaSP(), [ah, am] = agora.split(":").map(Number);
   const quando = (k: string) => { const x = ((fs as any[]) ?? []).find((y) => y.fonte === k); return x ? L.hojeSP(new Date(x.concluido_em)) : null; };
-  let q = db.from("perfis").select("id,nome,telefone,telefone_chave,hora_manha,dias_trabalho,regiao,conversa,obras_pub_em,meses_compra,quer_obras,obras_perg_em,painel_avisado,ultima_msg_em,criado_em,quer_gastos,gastos_perg_em,dicas,rel_mes,ramo").not("telefone", "is", null);
+  let q = db.from("perfis").select("id,nome,telefone,telefone_chave,hora_manha,dias_trabalho,ferias_ate,regiao,conversa,obras_pub_em,meses_compra,quer_obras,obras_perg_em,painel_avisado,ultima_msg_em,criado_em,quer_gastos,gastos_perg_em,dicas,rel_mes,ramo").not("telefone", "is", null);
   if (so) q = q.eq("telefone", so);
   const { data } = await q; let n = 0;
   for (const p of (data as any[]) ?? []) {
     quemIA = { tel: p.telefone, dono: p.id };
     if (!so && /^55\d{2}90000000\d$/.test(p.telefone)) continue;
-    const dias = p.dias_trabalho || [1, 2, 3, 4, 5], [h, m] = String(p.hora_manha || "08:00").split(":").map(Number), min = ah * 60 + am - (h * 60 + m);
+    const dias = diasDe(p, hoje), [h, m] = String(p.hora_manha || "08:00").split(":").map(Number), min = ah * 60 + am - (h * 60 + m);
     if (!dias.includes(L.diaSemana(hoje)) || min < 90 || min > 360) continue;
     const parado = !p.ultima_msg_em || Date.now() - new Date(p.ultima_msg_em).getTime() > 90 * 60e3;
     if (p.conversa?.aguarda && !parado) continue; // está no meio de outra conversa: fica para a próxima volta
@@ -1798,7 +1800,7 @@ async function registraVenda(p: Perfil, o: ComProp, texto: string, hoje: string)
 }
 /** Depois de responder, quando a conversa está livre: pergunta o valor de uma venda sem valor, ou os dados de uma proposta recém-enviada. Uma coisa por vez. */
 async function perguntaPrevisao(id: string, tel: string) {
-  const { data: pf } = await db.from("perfis").select("conversa,dias_trabalho").eq("id", id).maybeSingle();
+  const { data: pf } = await db.from("perfis").select("conversa,dias_trabalho,ferias_ate").eq("id", id).maybeSingle();
   const c = (pf?.conversa as Record<string, any>) || {};
   if (!pf || c.aguarda || (c.atual && !c.pausada) || c.tri) return;
   const hoje = L.hojeSP();
@@ -2082,6 +2084,27 @@ async function conversaInterna(p: Perfil, msg: any, textoBruto: string, botao: s
   (p as any).falado = ehMidia ? texto : null;
   let forcado: string | null = null, extraObra: { entrega: string | null; unidades: number | null } | null = null, tipoIA: string | null = null;
 
+  { // férias, folga, recesso: a Babá para de chamar até a volta. Nunca vira cliente.
+    const nf = L.norm(texto), fala = /\b(ferias|recesso|de folga|de licenca|de atestado)\b/.test(nf) && nf.split(/\s+/).length <= 24 && !/\b(cliente|construtora|loja|comprador|ele esta|ela esta|eles estao|esta de ferias|estao de ferias|entrou de ferias|saiu de ferias)\b/.test(nf);
+    const livreF = !c.aguarda || ["proximo", "venda_valor", "ferias", "tri"].includes(c.aguarda);
+    if (livreF && /^(voltei|ja voltei|estou de volta|to de volta|acabaram as ferias|acabou as ferias|voltei das ferias|voltei de ferias)\b/.test(nf)) {
+      if (c.aguarda === "ferias") delete c.aguarda;
+      await db.from("perfis").update({ ferias_ate: null, conversa: c }).eq("id", p.id);
+      return envia(p.telefone, `Bem-vindo de volta, ${String(p.nome || "").split(" ")[0]}! Amanhã cedo eu já te mando o seu dia. Se quiser ver agora, escreva *tarefas*.`);
+    }
+    if (livreF && (fala || c.aguarda === "ferias")) {
+      const ds = L.datasNumericas(texto, hoje).filter((d) => d > hoje), ultima = ds.length ? ds[ds.length - 1] : (c.aguarda === "ferias" ? L.achaData(texto, hoje) : null);
+      if (c.aguarda === "ferias" && !ultima) { delete c.aguarda; await salvaConversa(p); }
+      else {
+        if (c.aguarda && c.aguarda !== "ferias") { delete c.obra; delete c.depoisAvanca; delete c.sug; delete c.naoEnt; delete c.tri; }
+        if (!ultima) { c.aguarda = "ferias"; await salvaConversa(p); return envia(p.telefone, "Boas férias! Para eu não te incomodar, me diga *que dia você volta*. Por exemplo: _volto dia 05/01_."); }
+        const volta = /\b(volto|voltar|voltarei|retorno|retornar|volta)\b[^\d]{0,12}\d/.test(nf) || c.aguarda === "ferias" ? ultima : L.somaDias(ultima, 1); // "até dia 04" volta no dia 05
+        delete c.aguarda; delete c.atual; c.pausada = true;
+        await db.from("perfis").update({ ferias_ate: volta, conversa: c }).eq("id", p.id);
+        return envia(p.telefone, `Boas férias, ${String(p.nome || "").split(" ")[0]}! Não te mando bom-dia, cobrança nem fechamento até lá. Volto a te chamar *${L.dataFalada(volta, hoje)}*.\n\nSuas tarefas ficam guardadas. Se voltar antes, é só me escrever *voltei*.`);
+      }
+    }
+  }
   { // "Já visitei", "Já visitei e fechei pedido": conta o que fez sem dizer de quem. Vale para a única tarefa pendente; nunca vira cliente novo.
     const ls = texto.split(/\n+/).map((x) => x.trim()).filter(Boolean), rel = ls.length ? L.relatoSemNome(ls[0]) : null;
     const livre = !c.aguarda || c.aguarda === "venda_valor";
@@ -2731,7 +2754,7 @@ async function recebe(msg: any) {
     }
   }
   const chave = L.chaveTel(tel);
-  const { data: p } = await db.from("perfis").select("id,nome,telefone,hora_manha,conversa,ultima_msg_em,dias_trabalho,meta_dia,vende,regiao,partida,chegada,meses_compra,insistencia,cobrar,combinados,etapas,gestor,pedido_gestor,quer_gastos,comissao_pct,prop_dados").eq("telefone_chave", chave).maybeSingle();
+  const { data: p } = await db.from("perfis").select("id,nome,telefone,hora_manha,conversa,ultima_msg_em,dias_trabalho,ferias_ate,meta_dia,vende,regiao,partida,chegada,meses_compra,insistencia,cobrar,combinados,etapas,gestor,pedido_gestor,quer_gastos,comissao_pct,prop_dados").eq("telefone_chave", chave).maybeSingle();
   if (!p) return cadastro(tel, chave, texto, msg.type === "text");
   await db.from("perfis").update({ ultima_msg_em: new Date().toISOString(), telefone: tel }).eq("id", p.id);
   quemIA = { tel, dono: p.id };
@@ -2743,14 +2766,14 @@ async function recebe(msg: any) {
 // ---------- resumo da manhã (chamado pelo agendador a cada 15 minutos)
 async function manha(agoraForcada?: string, so?: string) {
   const hoje = L.hojeSP(), agora = agoraForcada || L.horaSP();
-  const { data } = await db.from("perfis").select("id,nome,telefone,hora_manha,conversa,ultima_msg_em,manha_enviada,dias_trabalho,dica,insistencia,cobrar,criado_em").not("telefone", "is", null).lte("hora_manha", agora + ":59");
+  const { data } = await db.from("perfis").select("id,nome,telefone,hora_manha,conversa,ultima_msg_em,manha_enviada,dias_trabalho,ferias_ate,dica,insistencia,cobrar,criado_em").not("telefone", "is", null).lte("hora_manha", agora + ":59");
   let enviados = 0;
   for (const p of (data as any[]) ?? []) {
     quemIA = { tel: p.telefone, dono: p.id };
     if (so && p.telefone !== so) continue;
     if (p.manha_enviada === hoje) continue;
     if (p.criado_em && L.hojeSP(new Date(p.criado_em)) === hoje) continue; // chegou hoje: o bom-dia começa amanhã
-    if (!(p.dias_trabalho || [1, 2, 3, 4, 5]).includes(L.diaSemana(hoje))) continue; // dia de folga: a Babá não chama
+    if (!diasDe(p, hoje).includes(L.diaSemana(hoje))) continue; // dia de folga: a Babá não chama
     const [h, m] = String(p.hora_manha).split(":").map(Number), [ah, am] = agora.split(":").map(Number);
     if (ah * 60 + am - (h * 60 + m) > 180) continue; // passou de 3 horas: não manda resumo "da manhã" à tarde
     const base = p.conversa?.ultima ? { ultima: p.conversa.ultima } : {};
@@ -2805,13 +2828,13 @@ async function balanco(dono: string, hoje: string): Promise<{ texto: string; fei
 }
 async function noite(agoraForcada?: string, so?: string) {
   const hoje = L.hojeSP(), agora = agoraForcada || L.horaSP();
-  const { data } = await db.from("perfis").select("id,nome,telefone,hora_manha,hora_noite,conversa,noite_enviada,dias_trabalho,meta_dia,raiox_em,insistencia,sequencia,sequencia_dia,gestor,meses_compra,etapas,vende").not("telefone", "is", null).lte("hora_noite", agora + ":59");
+  const { data } = await db.from("perfis").select("id,nome,telefone,hora_manha,hora_noite,conversa,noite_enviada,dias_trabalho,ferias_ate,meta_dia,raiox_em,insistencia,sequencia,sequencia_dia,gestor,meses_compra,etapas,vende").not("telefone", "is", null).lte("hora_noite", agora + ":59");
   let enviados = 0;
   for (const p of (data as any[]) ?? []) {
     quemIA = { tel: p.telefone, dono: p.id };
     if (so && p.telefone !== so) continue;
     if (p.noite_enviada === hoje) continue;
-    const dias = p.dias_trabalho || [1, 2, 3, 4, 5];
+    const dias = diasDe(p, hoje);
     if (!dias.includes(L.diaSemana(hoje))) continue;
     const [h, m] = String(p.hora_noite).split(":").map(Number), [ah, am] = agora.split(":").map(Number);
     if (ah * 60 + am - (h * 60 + m) > 120) continue;
@@ -2869,12 +2892,12 @@ function igual(a: string, b: string): boolean { if (!a || a.length !== b.length)
 /** Meio da tarde: um toque só, para quem está com tarefa aberta, respondeu à Babá hoje e está parado há mais de duas horas. */
 async function tarde(agoraForcada?: string, so?: string) {
   const hoje = L.hojeSP(), agora = agoraForcada || L.horaSP(), [ah, am] = agora.split(":").map(Number), min = ah * 60 + am;
-  const { data } = await db.from("perfis").select("id,nome,telefone,hora_manha,hora_noite,dias_trabalho,insistencia,tarde_enviada,ultima_msg_em,conversa").not("telefone", "is", null).neq("insistencia", "leve");
+  const { data } = await db.from("perfis").select("id,nome,telefone,hora_manha,hora_noite,dias_trabalho,ferias_ate,insistencia,tarde_enviada,ultima_msg_em,conversa").not("telefone", "is", null).neq("insistencia", "leve");
   let enviados = 0;
   for (const p of (data as any[]) ?? []) {
     quemIA = { tel: p.telefone, dono: p.id };
     if (so && p.telefone !== so) continue;
-    if (p.tarde_enviada === hoje || !(p.dias_trabalho || [1, 2, 3, 4, 5]).includes(L.diaSemana(hoje))) continue;
+    if (p.tarde_enviada === hoje || !diasDe(p, hoje).includes(L.diaSemana(hoje))) continue;
     const m = (t: string) => { const [h, x] = String(t).split(":").map(Number); return h * 60 + x; }, meio = Math.round((m(p.hora_manha) + m(p.hora_noite)) / 2 + 60);
     if (min < meio || min > meio + 90) continue;
     await db.from("perfis").update({ tarde_enviada: hoje }).eq("id", p.id);
@@ -2913,10 +2936,10 @@ async function disparaLembretes() {
 async function radarSemanal(agoraForcada?: string) {
   if (!env("ANTHROPIC_API_KEY")) return;
   const hoje = L.hojeSP(), agora = agoraForcada || L.horaSP(), [ah, am] = agora.split(":").map(Number);
-  const { data } = await db.from("perfis").select("id,nome,telefone,hora_manha,dias_trabalho,radar_em,regiao,vende,conversa,ultima_msg_em").not("telefone", "is", null);
+  const { data } = await db.from("perfis").select("id,nome,telefone,hora_manha,dias_trabalho,ferias_ate,radar_em,regiao,vende,conversa,ultima_msg_em").not("telefone", "is", null);
   for (const p of (data as any[]) ?? []) {
     quemIA = { tel: p.telefone, dono: p.id };
-    const dias = p.dias_trabalho || [1, 2, 3, 4, 5], [h, m] = String(p.hora_manha).split(":").map(Number), min = ah * 60 + am - (h * 60 + m);
+    const dias = diasDe(p, hoje), [h, m] = String(p.hora_manha).split(":").map(Number), min = ah * 60 + am - (h * 60 + m);
     if (L.diaSemana(hoje) !== Math.min(...dias) || min < 120 || min > 300) continue;
     if (p.radar_em && L.difDias(hoje, p.radar_em) < 6) continue;
     if (!p.ultima_msg_em || L.hojeSP(new Date(p.ultima_msg_em)) !== hoje) continue; // não insiste com quem não respondeu hoje

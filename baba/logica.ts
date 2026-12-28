@@ -784,6 +784,18 @@ export function naoEhCliente(texto: string): "pedido" | "prazo" | null {
   if (/\b(me (mande|manda|envie|envia|passe|passa|mostre|mostra|diga|fala|fale)|por favor)\b/.test(t) && !/\b(telefone|whatsapp|\d{4})\b/.test(t) && t.split(/\s+/).length <= 14) return "pedido";
   return null;
 }
+/** Datas escritas com número ("23-12-26", "04/01", "5.1.2027"), na ordem em que aparecem. Sem ano, vale a próxima que ainda não passou. */
+export function datasNumericas(texto: string, hoje: string): string[] {
+  const out: string[] = [];
+  for (const m of texto.matchAll(/\b(\d{1,2})[-\/.](\d{1,2})(?:[-\/.](\d{2}|\d{4}))?\b/g)) {
+    const d = +m[1], mes = +m[2]; if (d < 1 || d > 31 || mes < 1 || mes > 12) continue;
+    let ano = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : +hoje.slice(0, 4);
+    let iso = `${ano}-${String(mes).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    if (!m[3] && iso < hoje) iso = `${ano + 1}${iso.slice(4)}`;
+    out.push(iso);
+  }
+  return out;
+}
 /** Frase curta que conta o que ele fez, que fechou ou o que o cliente respondeu, SEM dizer o nome de ninguém.
  *  Nunca vira cliente novo: "já visitei", "já visitei e fechei pedido", "disse que está caro". */
 export function relatoSemNome(texto: string): "fez" | "ganho" | "objecao" | null {
